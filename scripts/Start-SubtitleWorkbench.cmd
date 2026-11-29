@@ -1,3 +1,6 @@
 @echo off
-"%~dp0SubtitleWorkbench.exe" -open
-if errorlevel 1 pause
+setlocal
+"%~dp0SubtitleWorkbench.exe" -open %*
+set "APP_EXIT=%ERRORLEVEL%"
+if not "%APP_EXIT%"=="0" pause
+exit /b %APP_EXIT%

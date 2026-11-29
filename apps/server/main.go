@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -32,10 +33,11 @@ func run() error {
 	port := flag.Int("port", 8765, "loopback HTTP port")
 	data := flag.String("data", "", "directory for the application database")
 	devOrigin := flag.String("dev-origin", "", "allow the specified loopback Vite origin")
+	devStdio := flag.Bool("dev-stdio", false, "print the listening URL and stop when stdin closes")
 	open := flag.Bool("open", false, "open the app in the default browser on Windows")
 	flag.Parse()
 
-	if *port < 1 || *port > 65535 {
+	if *port < 0 || *port > 65535 {
 		return fmt.Errorf("invalid port: %d", *port)
 	}
 	if *devOrigin != "" && *devOrigin != "http://127.0.0.1:5173" {
@@ -51,6 +53,8 @@ func run() error {
 		return err
 	}
 	defer listener.Close()
+	host = listener.Addr().String()
+	url = "http://" + host
 
 	if *data == "" {
 		base, err := os.UserConfigDir()
@@ -79,7 +83,9 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	shutdownComplete := make(chan struct{})
 	go func() {
+		defer close(shutdownComplete)
 		<-ctx.Done()
 		shutdown, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
@@ -90,12 +96,22 @@ func run() error {
 	log.Printf("Subtitle Workbench: %s (data: %s)", url, *data)
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
+	if *devStdio {
+		go func() {
+			io.Copy(io.Discard, os.Stdin)
+			cancel()
+		}()
+		fmt.Fprintln(os.Stdout, url)
+	}
 	if *open {
 		if err := openBrowser(url); err != nil {
 			log.Printf("Open the browser at %s: %v", url, err)
 		}
 	}
-	if err := <-result; err != http.ErrServerClosed {
+	err = <-result
+	cancel()
+	<-shutdownComplete
+	if err != http.ErrServerClosed {
 		return err
 	}
 	return nil

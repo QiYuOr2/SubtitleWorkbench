@@ -2,7 +2,7 @@
   "name": "subtitle-workbench",
   "private": true,
   "scripts": {
-    "api": "go run ./apps/server -dev-origin http://127.0.0.1:5173",
+    "dev": "node scripts/dev.mjs",
     "typecheck": "vp -C apps/web exec vue-tsc --noEmit",
     "release:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1"
   },

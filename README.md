@@ -13,14 +13,16 @@
 
 ## Windows 独立运行
 
-构建前准备 `vp`、Go 1.24.4 或更新版本。Vite+ 使用 Node.js 22.18+、24.11+ 或 26+（对应受支持主版本）。媒体探测需安装 ffprobe，或在界面设置其绝对路径。
+在仓库根目录双击 `Start-SubtitleWorkbench.cmd`。首次启动会按锁文件安装前端依赖、构建 Windows 程序并打开浏览器。后续双击会直接启动已构建的程序，地址为 `http://127.0.0.1:8765`。
+
+首次从源码构建需准备 `vp` 和 Go 1.24.4 或更新版本。Vite+ 使用 Node.js 22.18+、24.11+ 或 26+（对应受支持主版本）。拉取代码更新后，可运行以下命令刷新发布程序：
 
 ```powershell
 vp install --frozen-lockfile
 vp run release:windows
 ```
 
-构建输出为 `dist/SubtitleWorkbench/`。双击其中的 `Start-SubtitleWorkbench.cmd`，打开 `http://127.0.0.1:8765`。发行目录中的 EXE 已内嵌前端和 SQLite，运行时只需浏览器和媒体工具。默认数据位置为 `%LOCALAPPDATA%\SubtitleWorkbench\app.sqlite`。若需便携运行，可在该目录打开终端并运行：
+`dist/SubtitleWorkbench/` 是可独立运行的发布目录。双击目录中的 `Start-SubtitleWorkbench.cmd` 即可启动。EXE 内嵌前端、API 和 SQLite，运行时只需浏览器，媒体探测需安装 ffprobe 或在设置中指定其路径。默认数据位置为 `%LOCALAPPDATA%\SubtitleWorkbench\app.sqlite`。若需便携运行，可在发布目录打开终端并运行：
 
 ```powershell
 .\SubtitleWorkbench.exe -open -data .\data
@@ -32,11 +34,10 @@ vp run release:windows
 
 ```powershell
 vp install --frozen-lockfile
-vp run api    # 终端 1，Go API / 8765
-vp dev        # 终端 2，Vite 前端 / 5173
+vp run dev
 ```
 
-打开 `http://127.0.0.1:5173`。开发模式也会使用系统数据目录；如需单独的数据，可将 `vp run api` 替换为 `go run ./apps/server -dev-origin http://127.0.0.1:5173 -data ./.dev-data.local`。
+`vp run dev` 会构建并启动 Go API，同时启动带热更新的 Vue 前端，自动打开 `http://127.0.0.1:5173`。API 由开发服务器转发，按 Ctrl+C 一起停止。开发数据单独存放在仓库的 `.dev-data.local/` 中。修改 Go 代码后重启该命令。
 
 ```powershell
 vp check
