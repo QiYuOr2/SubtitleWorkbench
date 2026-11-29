@@ -1,0 +1,13 @@
+packages:
+  - apps/web
+minimumReleaseAgeExclude:
+  - kubai-icons-vue@0.17.0
+  - kubai-icons@0.17.0
+overrides:
+  "vite@*": npm:@voidzero-dev/vite-plus-core@1.6.0
+peerDependencyRules:
+  # This Vite+ core version bundles Vite 8.3.7.
+  allowedVersions:
+    "@vitejs/plugin-vue>vite": 1.6.0
+    "@vitest/mocker>vite": 1.6.0
+    "vitest>vite": 1.6.0

@@ -1,0 +1,16 @@
+{
+  "name": "subtitle-workbench",
+  "private": true,
+  "scripts": {
+    "api": "go run ./apps/server -dev-origin http://127.0.0.1:5173",
+    "typecheck": "vp -C apps/web exec vue-tsc --noEmit",
+    "release:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1"
+  },
+  "devDependencies": {
+    "vite-plus": "1.6.0"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
+  "packageManager": "pnpm@12.3.4"
+}

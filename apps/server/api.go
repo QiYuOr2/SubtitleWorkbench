@@ -1,0 +1,377 @@
+package main
+
+import (
+	"crypto/subtle"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type api struct {
+	store     store
+	host      string
+	devOrigin string
+	token     string
+}
+
+func (a api) routes(assets fs.FS) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		send(w, http.StatusOK, map[string]string{"app": appID, "status": "ready"})
+	})
+	mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
+		send(w, http.StatusOK, map[string]string{"token": a.token})
+	})
+	mux.HandleFunc("GET /api/projects", a.list)
+	mux.HandleFunc("POST /api/projects", a.create)
+	mux.HandleFunc("GET /api/projects/{id}", a.get)
+	mux.HandleFunc("PUT /api/projects/{id}", a.edit)
+	mux.HandleFunc("GET /api/media/{id}", a.media)
+	mux.HandleFunc("GET /api/projects/{id}/exports", a.exports)
+	mux.HandleFunc("POST /api/projects/{id}/exports", a.createExport)
+	mux.HandleFunc("GET /api/exports/{id}", a.download)
+	mux.HandleFunc("GET /api/settings", a.settings)
+	mux.HandleFunc("PUT /api/settings", a.updateSettings)
+	mux.HandleFunc("POST /api/tools/check", a.check)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		fail(w, http.StatusNotFound, "未知接口")
+	})
+	if assets != nil {
+		static := http.FileServer(http.FS(assets))
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				fail(w, http.StatusMethodNotAllowed, "请求方法不受支持")
+				return
+			}
+			static.ServeHTTP(w, r)
+		})
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != a.host {
+			fail(w, http.StatusForbidden, "请求地址不受支持")
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+			origin := r.Header.Get("Origin")
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+				(origin != "" && origin != "http://"+a.host && origin != a.devOrigin) {
+				fail(w, http.StatusForbidden, "请求来源不受支持")
+				return
+			}
+			if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+				subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Workbench-Session")), []byte(a.token)) != 1 {
+				fail(w, http.StatusForbidden, "本地会话已失效，请刷新页面")
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func send(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Print(err)
+	}
+}
+
+func fail(w http.ResponseWriter, status int, message string) {
+	send(w, status, map[string]string{"error": message})
+}
+
+func internal(w http.ResponseWriter, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "找不到该记录")
+		return
+	}
+	log.Print(err)
+	fail(w, http.StatusInternalServerError, "本地服务无法完成操作")
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, dest any) bool {
+	defer r.Body.Close()
+	reader := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	reader.DisallowUnknownFields()
+	if err := reader.Decode(dest); err != nil {
+		fail(w, http.StatusBadRequest, "请求格式有误或超出 8 MB")
+		return false
+	}
+	if err := reader.Decode(new(any)); err != io.EOF {
+		fail(w, http.StatusBadRequest, "请求须包含单一 JSON 对象")
+		return false
+	}
+	return true
+}
+
+func (a api) list(w http.ResponseWriter, r *http.Request) {
+	items, err := a.store.list()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, items)
+}
+
+func (a api) create(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Name string `json:"name"`
+		Path string `json:"media_path"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	path := strings.TrimSpace(input.Path)
+	if len(path) >= 2 && path[0] == '"' && path[len(path)-1] == '"' {
+		path = path[1 : len(path)-1]
+	}
+	name := strings.TrimSpace(input.Name)
+	if len(name) > 240 {
+		fail(w, http.StatusBadRequest, "项目名称过长")
+		return
+	}
+	config, err := a.store.settings()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	info, err := probe(r.Context(), config.FFprobe, path)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if name == "" {
+		name = strings.TrimSuffix(info.Name, filepath.Ext(info.Name))
+		if name == "" {
+			name = info.Name
+		}
+	}
+	item := project{ID: randomID(), Name: name, Media: info, Revision: 1, Cues: []cue{}, Style: style{TargetSize: 52, SourceSize: 38, BottomAnchor: 92}}
+	if info.Height != 0 {
+		item.Style.TargetSize = min(200, max(16, info.Height*52/1080))
+		item.Style.SourceSize = min(200, max(12, info.Height*38/1080))
+	}
+	if err := a.store.create(item, path); err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusCreated, item)
+}
+
+func (a api) get(w http.ResponseWriter, r *http.Request) {
+	item, _, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, item)
+}
+
+func conflict(w http.ResponseWriter) {
+	fail(w, http.StatusConflict, "项目已有更新，请重新打开后再继续编辑")
+}
+
+func (a api) edit(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Revision int   `json:"revision"`
+		Cues     []cue `json:"cues"`
+		Style    style `json:"style"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	if err := validateEdit(input.Cues, input.Style); err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	item, _, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if input.Revision != item.Revision {
+		conflict(w)
+		return
+	}
+	previous := make(map[string]cue, len(item.Cues))
+	for _, cue := range item.Cues {
+		previous[cue.ID] = cue
+	}
+	for index, edited := range input.Cues {
+		if old, exists := previous[edited.ID]; exists && old.Source != edited.Source &&
+			edited.Target == old.Target && old.Target != "" {
+			input.Cues[index].Review.Translation = "stale"
+		}
+	}
+	item.Revision++
+	item.Cues, item.Style = input.Cues, input.Style
+	updated, err := a.store.update(item)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if !updated {
+		conflict(w)
+		return
+	}
+	send(w, http.StatusOK, item)
+}
+
+func (a api) media(w http.ResponseWriter, r *http.Request) {
+	item, path, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		fail(w, http.StatusNotFound, "找不到项目的媒体文件")
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		fail(w, http.StatusNotFound, "找不到项目的媒体文件")
+		return
+	}
+	kind := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
+	if !strings.HasPrefix(kind, "audio/") && !strings.HasPrefix(kind, "video/") {
+		kind = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", kind)
+	http.ServeContent(w, r, item.Media.Name, info.ModTime(), file)
+}
+
+func (a api) exports(w http.ResponseWriter, r *http.Request) {
+	items, err := a.store.exports(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, items)
+}
+
+func (a api) createExport(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Revision int `json:"revision"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	item, _, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if item.Revision != input.Revision {
+		conflict(w)
+		return
+	}
+	hasEvent := false
+	for _, cue := range item.Cues {
+		if strings.TrimSpace(cue.Source+cue.Target) != "" {
+			if (cue.DisplayStart+5)/10 >= (cue.DisplayEnd+5)/10 {
+				fail(w, http.StatusUnprocessableEntity, "存在量化到厘秒后长度为零的字幕，请延长显示区间")
+				return
+			}
+			hasEvent = true
+		}
+	}
+	if !hasEvent {
+		fail(w, http.StatusUnprocessableEntity, "至少需要一条有文本的字幕")
+		return
+	}
+	id := randomID()
+	name := strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '_'
+		}
+		return r
+	}, item.Name)
+	if characters := []rune(name); len(characters) > 80 {
+		name = string(characters[:80])
+	}
+	name = strings.Trim(name, " .")
+	if name == "" {
+		name = "subtitle"
+	}
+	output := export{ID: id, Revision: item.Revision, Name: fmt.Sprintf("%s_r%d_%s.ass", name, item.Revision, id[:8]), Created: now()}
+	saved, err := a.store.saveExport(item, output)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if !saved {
+		conflict(w)
+		return
+	}
+	send(w, http.StatusCreated, output)
+}
+
+func (a api) download(w http.ResponseWriter, r *http.Request) {
+	name, data, err := a.store.download(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+	if r.Method != http.MethodHead {
+		w.Write(data)
+	}
+}
+
+func (a api) settings(w http.ResponseWriter, r *http.Request) {
+	value, err := a.store.settings()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, value)
+}
+
+func (a api) updateSettings(w http.ResponseWriter, r *http.Request) {
+	var value settings
+	if !readJSON(w, r, &value) {
+		return
+	}
+	value.FFmpeg, value.FFprobe = strings.TrimSpace(value.FFmpeg), strings.TrimSpace(value.FFprobe)
+	for _, path := range []string{value.FFmpeg, value.FFprobe} {
+		if path != "" && !filepath.IsAbs(path) {
+			fail(w, http.StatusBadRequest, "工具路径须为绝对路径，留空则使用 PATH")
+			return
+		}
+	}
+	if err := a.store.setSettings(value); err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, value)
+}
+
+func (a api) check(w http.ResponseWriter, r *http.Request) {
+	var value settings
+	if !readJSON(w, r, &value) {
+		return
+	}
+	send(w, http.StatusOK, []toolStatus{
+		checkTool(r.Context(), "ffmpeg", strings.TrimSpace(value.FFmpeg)),
+		checkTool(r.Context(), "ffprobe", strings.TrimSpace(value.FFprobe)),
+	})
+}
