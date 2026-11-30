@@ -66,11 +66,16 @@ h2 {
   white-space: nowrap;
 }
 .icon {
-  width: 24px;
-  height: 24px;
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 24px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  flex: 0 0 20px;
+}
+.icon svg {
+  display: block;
 }
 .section-heading,
 .actions {
@@ -88,19 +93,20 @@ h2 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   min-height: 36px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: transparent;
-  padding: 4px 12px;
+  padding: 0 12px;
+  line-height: 1;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 .btn.sm {
   min-height: 30px;
-  padding: 2px 10px;
+  padding: 0 10px;
   font-size: 13px;
 }
 .btn:disabled {
