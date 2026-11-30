@@ -149,11 +149,12 @@ export function useWorkbench() {
     return created;
   }
 
-  function updateCue(id: string, patch: Partial<Cue>) {
+  function updateCue(id: string, patch: Partial<Cue>, trackHistory = true) {
     if (!project.value) return;
     const index = project.value.cues.findIndex((item) => item.id === id);
     if (index < 0) return;
-    recordHistory();
+    if (trackHistory) recordHistory();
+    else dirty.value = true;
     const current = project.value.cues[index];
     const next: Cue = {
       ...current,

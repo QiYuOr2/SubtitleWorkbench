@@ -176,6 +176,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose
         @select="selectCue"
         @seek="mediaPane?.seek($event)"
         @set-timing-mode="wb.setTimingMode"
+        @update-cue-timing="(id, patch, track) => { wb.selectedID.value = id; wb.updateCue(id, patch, track); }"
         @split="wb.splitSelectedCue"
         @merge="wb.mergeWithNextCue"
       />
