@@ -144,7 +144,7 @@ function updateClampedNumber(
           <InfoTip text="优先级：当前字幕 > 按角色 > 全部字幕；仅修改过的属性会覆盖上层" />
         </span>
         <div class="scope-controls">
-          <select v-model="scope" class="scope-select" aria-label="样式作用范围">
+          <select v-model="scope" class="fig-select scope-select" aria-label="样式作用范围">
             <option value="global">全部字幕</option>
             <option value="speaker">按角色</option>
             <option value="cue">当前字幕</option>
@@ -152,7 +152,7 @@ function updateClampedNumber(
           <select
             v-if="scope === 'speaker' && speakers.length"
             v-model="targetSpeakerId"
-            class="scope-select"
+            class="fig-select scope-select"
             aria-label="选择角色"
           >
             <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
@@ -192,6 +192,7 @@ function updateClampedNumber(
         </div>
         <div class="figma-grid-type">
           <select
+            class="fig-select"
             aria-label="中文字体"
             :value="effectiveStyle.target_font"
             @change="applyPatch({ target_font: ($event.target as HTMLSelectElement).value })"
@@ -201,6 +202,7 @@ function updateClampedNumber(
             </option>
           </select>
           <select
+            class="fig-select"
             aria-label="中文文本粗细"
             :value="effectiveStyle.target_weight"
             @change="applyPatch({ target_weight: Number(($event.target as HTMLSelectElement).value) })"
@@ -213,7 +215,7 @@ function updateClampedNumber(
             <span class="num-prefix">字号</span>
             <input
               type="number"
-              class="mono"
+              class="num-input mono"
               min="16"
               max="200"
               :value="effectiveStyle.target_size"
@@ -255,6 +257,7 @@ function updateClampedNumber(
         </div>
         <div class="figma-grid-type">
           <select
+            class="fig-select"
             aria-label="日文字体"
             :value="effectiveStyle.source_font"
             @change="applyPatch({ source_font: ($event.target as HTMLSelectElement).value })"
@@ -264,6 +267,7 @@ function updateClampedNumber(
             </option>
           </select>
           <select
+            class="fig-select"
             aria-label="日文文本粗细"
             :value="effectiveStyle.source_weight"
             @change="applyPatch({ source_weight: Number(($event.target as HTMLSelectElement).value) })"
@@ -276,7 +280,7 @@ function updateClampedNumber(
             <span class="num-prefix">字号</span>
             <input
               type="number"
-              class="mono"
+              class="num-input mono"
               min="12"
               max="200"
               :value="effectiveStyle.source_size"
@@ -362,7 +366,7 @@ function updateClampedNumber(
             <div class="num-field compact-num" title="底框不透明度 (%)">
               <input
                 type="number"
-                class="mono"
+                class="num-input mono"
                 min="0"
                 max="100"
                 :value="effectiveStyle.box_opacity"
@@ -403,7 +407,7 @@ function updateClampedNumber(
             <span class="num-prefix">Y</span>
             <input
               type="number"
-              class="mono"
+              class="num-input mono"
               min="50"
               max="99"
               :value="effectiveStyle.bottom_anchor"
@@ -415,7 +419,7 @@ function updateClampedNumber(
             <span class="num-prefix">边距</span>
             <input
               type="number"
-              class="mono"
+              class="num-input mono"
               min="2"
               max="15"
               :value="effectiveStyle.safe_margin_pct"
@@ -427,7 +431,7 @@ function updateClampedNumber(
             <span class="num-prefix">描边</span>
             <input
               type="number"
-              class="mono"
+              class="num-input mono"
               min="0"
               max="5"
               :value="effectiveStyle.outline_width"
@@ -475,7 +479,7 @@ function updateClampedNumber(
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .prop-section:first-child {
   padding-top: 0;
@@ -506,11 +510,26 @@ function updateClampedNumber(
   align-items: center;
   gap: 6px;
 }
+.fig-select {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-color: var(--subtle);
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.fig-select:hover {
+  border-color: var(--field-border);
+}
+.fig-select:focus {
+  background-color: #fff;
+  border-color: var(--accent);
+  outline: none;
+}
 .scope-select {
   width: auto;
-  min-height: 30px;
-  padding: 2px 8px;
-  font-size: 12px;
 }
 .scope-note {
   font-size: 12px;
@@ -540,7 +559,7 @@ function updateClampedNumber(
 }
 .figma-grid-type {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) 92px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) 86px;
   gap: 6px;
 }
 .figma-grid-3 {
@@ -552,15 +571,19 @@ function updateClampedNumber(
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
+  height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius);
-  background: #fff;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--subtle);
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.num-field:hover {
+  border-color: var(--field-border);
 }
 .num-field:focus-within {
+  background: #fff;
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
 }
 .num-prefix,
 .num-suffix {
@@ -569,22 +592,33 @@ function updateClampedNumber(
   user-select: none;
   flex-shrink: 0;
 }
-.num-field input {
+/* Higher specificity than global input:not(...):not(...):not(...) rule */
+.num-field input.num-input[type="number"] {
   border: 0;
+  border-radius: 0;
   padding: 0;
+  margin: 0;
   min-height: 0;
   height: 100%;
   width: 100%;
   background: transparent;
-  font-size: 12px;
+  box-shadow: none;
   outline: none;
+  font-size: 12px;
+  color: var(--text);
   text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.num-field input.num-input[type="number"]::-webkit-inner-spin-button,
+.num-field input.num-input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 .color-strip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .hex-box {
@@ -592,19 +626,30 @@ function updateClampedNumber(
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 8px 0 4px;
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius);
-  background: #fff;
+  padding: 0 8px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--subtle);
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.hex-box:hover {
+  border-color: var(--field-border);
 }
 .color-chip {
-  width: 22px;
-  height: 22px;
-  min-height: 22px;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
   padding: 0;
-  border: 1px solid rgb(0 0 0 / 0.14);
-  border-radius: 5px;
+  border: 0;
+  background: transparent;
   cursor: pointer;
+}
+.color-chip::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.color-chip::-webkit-color-swatch {
+  border: 1px solid rgb(0 0 0 / 0.16);
+  border-radius: 4px;
 }
 .hex-code {
   font-size: 12px;
@@ -616,8 +661,8 @@ function updateClampedNumber(
   gap: 6px;
 }
 .swatch-dot {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   border: 1px solid rgb(0 0 0 / 0.18);
   padding: 0;
@@ -636,7 +681,7 @@ function updateClampedNumber(
 }
 .opacity-control {
   flex: 1;
-  min-width: 150px;
+  min-width: 140px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -646,7 +691,7 @@ function updateClampedNumber(
   margin: 0;
 }
 .compact-num {
-  width: 66px;
+  width: 58px;
   flex-shrink: 0;
 }
 .inline-option {
