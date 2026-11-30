@@ -73,7 +73,7 @@ const active = computed(() =>
 const videoStyle = computed(() => {
   const { width, height } = props.project.media;
   const ratio = width && height ? width / height : 16 / 9;
-  return { aspectRatio: `${ratio}`, width: `min(100%, calc((100vh - 290px) * ${ratio}))`, containerType: "inline-size" as const };
+  return { aspectRatio: `${ratio}`, width: `min(100%, calc((100vh - 325px) * ${ratio}))`, containerType: "inline-size" as const };
 });
 
 const activeSpeakerProfile = computed(() =>

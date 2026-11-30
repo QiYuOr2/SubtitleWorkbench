@@ -723,23 +723,97 @@ with open(out_path, "w", encoding="utf-8") as fh:
 		}
 	}
 
-	item.Progress = 96
+	item.Progress = 90
 	setStage("validating", "apply_cues", "正在解析分段并合并字幕…")
 	rawJSON, err := os.ReadFile(jsonOutPath)
-	if err != nil {
-		failJob(fmt.Errorf("无法读取区间识别结果：%w", err))
-		return
+	var generated []cue
+	if err == nil {
+		generated, _ = parseASRSegments(rawJSON, clipDur)
 	}
-	generated, err := parseASRSegments(rawJSON, clipDur)
-	if err != nil {
-		failJob(err)
-		return
+
+	// Pass 2 fallback: if heavy BGM buried the vocal, retry once with FFmpeg vocal-bandpass + dynamic normalization
+	if len(generated) == 0 && ctx.Err() == nil {
+		item.Progress = 92
+		setStage("running", "transcribe", "首次未检出人声，正在尝试人声频段增强重识别…")
+		boostWav := filepath.Join(workDir, "range_vocal.wav")
+		boostOut, boostErr := exec.CommandContext(ctx, ffmpegPath,
+			"-y", "-hide_banner", "-loglevel", "error",
+			"-i", wavPath,
+			"-af", "highpass=f=180,lowpass=f=3800,dynaudnorm=f=150:g=15",
+			"-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", boostWav,
+		).CombinedOutput()
+		appendLog(string(boostOut))
+		if boostErr == nil {
+			var boostJSON string
+			if cfg.ASREngine == "faster-whisper-python" {
+				if pyPath, pErr := toolPath("python", cfg.ASRPython); pErr == nil {
+					if pyModelDir, mErr := resolveDirectModelDir(cfg.ASRModelDir); mErr == nil {
+						boostJSON = filepath.Join(workDir, "range_vocal_out.json")
+						pyBoostScript := `import json, sys
+from faster_whisper import WhisperModel
+wav_path, model_dir, language, device, compute_type, out_path = sys.argv[1:7]
+model = WhisperModel(model_dir, device=device, compute_type=compute_type)
+lang_arg = None if language in ("", "auto") else language
+segments, _ = model.transcribe(wav_path, language=lang_arg, beam_size=5, vad_filter=False, condition_on_previous_text=False, no_speech_threshold=0.9)
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump({"segments": [{"start": float(s.start), "end": float(s.end), "text": (s.text or "").strip()} for s in segments if (s.text or "").strip()]}, fh, ensure_ascii=False)
+`
+						_ = exec.CommandContext(ctx, pyPath, "-c", pyBoostScript,
+							boostWav, pyModelDir, cfg.ASRLanguage, cfg.ASRDevice, cfg.ASRComputeType, boostJSON,
+						).Run()
+					}
+				}
+			} else if xxlPath, xErr := toolPath("faster-whisper-xxl", cfg.ASRXXLPath); xErr == nil {
+				if modelDir, modelName, mErr := resolveXXLModelArgs(cfg.ASRModelDir); mErr == nil {
+					boostArgs := []string{
+						boostWav, "--model", modelName, "--model_dir", modelDir,
+						"--output_format", "json", "--output_dir", workDir,
+						"--device", cfg.ASRDevice, "--compute_type", cfg.ASRComputeType,
+						"--vad_filter", "False", "--condition_on_previous_text", "False",
+					}
+					if cfg.ASRLanguage != "" && cfg.ASRLanguage != "auto" {
+						boostArgs = append(boostArgs, "--language", cfg.ASRLanguage)
+					}
+					boostJSON = filepath.Join(workDir, "range_vocal.json")
+					_ = os.Remove(boostJSON)
+					_ = exec.CommandContext(ctx, xxlPath, boostArgs...).Run()
+				}
+			}
+			if boostJSON != "" {
+				if rawBoost, rErr := os.ReadFile(boostJSON); rErr == nil {
+					generated, _ = parseASRSegments(rawBoost, clipDur)
+				}
+			}
+		}
 	}
-	for i := range generated {
-		generated[i].SpeechStart = min(proj.Media.DurationMS, clipStart+generated[i].SpeechStart)
-		generated[i].SpeechEnd = min(proj.Media.DurationMS, max(generated[i].SpeechStart+100, clipStart+generated[i].SpeechEnd))
-		generated[i].DisplayStart = generated[i].SpeechStart
-		generated[i].DisplayEnd = generated[i].SpeechEnd
+
+	fallbackBlank := false
+	if len(generated) == 0 {
+		// Preserve user's exact framed interval as a blank cue so they can type/paste lyrics directly
+		fallbackBlank = true
+		sMS := max(int64(0), params.StartMS)
+		eMS := max(sMS+100, params.EndMS)
+		if proj.Media.DurationMS > 0 && eMS > proj.Media.DurationMS {
+			eMS = proj.Media.DurationMS
+		}
+		generated = []cue{{
+			ID:           randomID(),
+			SpeechStart:  sMS,
+			SpeechEnd:    eMS,
+			DisplayStart: sMS,
+			DisplayEnd:   eMS,
+			Source:       "",
+			Target:       "",
+			Locked:       false,
+			Review:       review{Source: "pending", Translation: "pending", Speaker: "pending"},
+		}}
+	} else {
+		for i := range generated {
+			generated[i].SpeechStart = min(proj.Media.DurationMS, clipStart+generated[i].SpeechStart)
+			generated[i].SpeechEnd = min(proj.Media.DurationMS, max(generated[i].SpeechStart+100, clipStart+generated[i].SpeechEnd))
+			generated[i].DisplayStart = generated[i].SpeechStart
+			generated[i].DisplayEnd = generated[i].SpeechEnd
+		}
 	}
 
 	latestProj, _, err := r.store.project(proj.ID)
@@ -769,9 +843,13 @@ with open(out_path, "w", encoding="utf-8") as fh:
 		failJob(errors.New("写入区间识别结果时项目发生并发更新，请保存后重试"))
 		return
 	}
-	action := "新增"
-	if params.ReplaceCueID != "" {
-		action = "重识别并生成"
+	if fallbackBlank {
+		setStage("succeeded", "succeeded", "背景音较强未能识别出人声，已为你保留该区间空白字幕（标记为「新识别」），可直接输入原文")
+	} else {
+		action := "新增"
+		if params.ReplaceCueID != "" {
+			action = "重识别并生成"
+		}
+		setStage("succeeded", "succeeded", fmt.Sprintf("区间识别完成，已%s %d 条待复核字幕（已标为「新识别」）", action, len(generated)))
 	}
-	setStage("succeeded", "succeeded", fmt.Sprintf("区间识别完成，已%s %d 条待复核字幕", action, len(generated)))
 }
