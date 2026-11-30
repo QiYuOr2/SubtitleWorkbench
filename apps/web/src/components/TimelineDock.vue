@@ -192,15 +192,18 @@ function onBarPointerUp() {
 
       <div class="actions-row">
         <div class="inline-flex items-center gap-1">
-          <input
-            v-model.number="shiftMs"
-            type="number"
-            step="50"
-            class="w-19.5 h-7.5 px-1.5 rounded-lg border border-field bg-white text-12px tabular-nums outline-none focus:border-accent"
-            placeholder="±ms"
-            aria-label="整轨平移毫秒数"
-            @keydown.enter.prevent="applyShift"
-          />
+          <div class="fig-num w-23 bg-white border-line" title="整轨平移毫秒数（正数延后，负数提前）">
+            <input
+              v-model.number="shiftMs"
+              type="number"
+              step="50"
+              class="fig-num-input"
+              placeholder="±0"
+              aria-label="整轨平移毫秒数"
+              @keydown.enter.prevent="applyShift"
+            />
+            <span class="text-11px text-muted select-none shrink-0">ms</span>
+          </div>
           <button
             type="button"
             class="btn btn-outline btn-sm"

@@ -23,10 +23,10 @@ const emit = defineEmits<{
 }>();
 
 const timing = [
-  { key: "speech_start_ms", label: "语音起点" },
-  { key: "speech_end_ms", label: "语音终点" },
-  { key: "display_start_ms", label: "字幕起点" },
-  { key: "display_end_ms", label: "字幕终点" },
+  { key: "speech_start_ms", label: "语音起", title: "语音起点 (ms)" },
+  { key: "speech_end_ms", label: "语音终", title: "语音终点 (ms)" },
+  { key: "display_start_ms", label: "字幕起", title: "字幕起点 (ms)" },
+  { key: "display_end_ms", label: "字幕终", title: "字幕终点 (ms)" },
 ] as const;
 
 const reviewsByField = [
@@ -111,7 +111,7 @@ function confirmAll() {
 </script>
 
 <template>
-  <section class="pt-1 grid gap-2.5" aria-labelledby="edit-heading">
+  <section class="pt-1 grid gap-3" aria-labelledby="edit-heading">
     <div class="section-head">
       <h2 id="edit-heading" class="text-14px font-semibold">编辑字幕</h2>
       <div class="actions-row">
@@ -163,14 +163,14 @@ function confirmAll() {
       />
     </label>
 
-    <div class="grid gap-1">
+    <div class="grid gap-1.5">
       <div class="section-head">
-        <span class="label-inline text-12px font-medium text-ink">
+        <span class="label-inline text-12px font-semibold text-ink">
           原文
           <InfoTip text="日文副字幕；修改原文后未同步修改的译文将自动标为「可能过期」" />
         </span>
         <button
-          class="border-0 bg-transparent px-1 py-0.5 rounded text-12px font-medium text-accent cursor-pointer hover:not-disabled:bg-accent-subtle disabled:text-muted disabled:opacity-45 disabled:cursor-default"
+          class="border-0 bg-transparent px-1.5 py-0.5 rounded text-12px font-medium text-accent cursor-pointer hover:not-disabled:bg-accent-subtle disabled:text-muted disabled:opacity-45 disabled:cursor-default"
           type="button"
           :disabled="retranscribing"
           @click="runRetranscribe"
@@ -184,7 +184,7 @@ function confirmAll() {
         :value="cue.source_text"
         @input="updateText('source_text', $event)"
       />
-      <div v-if="candidateText" class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-6px bg-accent-subtle text-12px">
+      <div v-if="candidateText" class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-6px bg-accent-subtle text-12px">
         <span class="text-ink break-words">候选：{{ candidateText }}</span>
         <div class="actions-row shrink-0">
           <button
@@ -206,23 +206,35 @@ function confirmAll() {
       <p v-if="retranscribeError" class="text-11px text-stale-ink font-medium">{{ retranscribeError }}</p>
     </div>
 
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-      <label v-for="field in timing" :key="field.key" class="field-label">
-        {{ field.label }}（ms）
-        <input
-          class="field-control tabular-nums"
-          type="number"
-          min="0"
-          step="1"
-          :value="cue[field.key]"
-          @change="updateTiming(field.key, $event)"
-        />
-      </label>
+    <!-- Figma-style compact coordinate timing cells -->
+    <div class="grid gap-1.5">
+      <span class="text-12px font-semibold text-ink">时间区间</span>
+      <div class="grid grid-cols-2 gap-1.5">
+        <div v-for="field in timing" :key="field.key" class="fig-num" :title="field.title">
+          <span class="text-11px text-muted select-none shrink-0">{{ field.label }}</span>
+          <input
+            class="fig-num-input"
+            type="number"
+            min="0"
+            step="1"
+            :aria-label="field.title"
+            :value="cue[field.key]"
+            @change="updateTiming(field.key, $event)"
+          />
+          <span class="text-11px text-muted select-none shrink-0">ms</span>
+        </div>
+      </div>
     </div>
 
-    <label class="field-label">
-      角色
-      <select class="field-control" :value="cue.speaker" @change="updateText('speaker', $event)">
+    <!-- Speaker inline property row -->
+    <div class="flex items-center justify-between gap-3">
+      <span class="text-12px font-semibold text-ink shrink-0">角色</span>
+      <select
+        class="fig-control flex-1 max-w-65"
+        aria-label="角色"
+        :value="cue.speaker"
+        @change="updateText('speaker', $event)"
+      >
         <option value="">未指定</option>
         <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
           {{ sp.zh_name || sp.id
@@ -235,13 +247,14 @@ function confirmAll() {
           {{ cue.speaker }}
         </option>
       </select>
-    </label>
+    </div>
 
-    <div class="grid gap-1.5 pt-0.5">
-      <div class="section-head">
-        <span class="text-12px font-medium text-muted">审核确认</span>
+    <!-- Review switches -->
+    <div class="grid gap-1.5 pt-1 border-t border-line">
+      <div class="section-head pt-1">
+        <span class="text-12px font-semibold text-ink">审核确认</span>
         <button
-          class="border-0 bg-transparent px-1 py-0.5 rounded text-12px font-medium text-accent cursor-pointer hover:not-disabled:bg-accent-subtle disabled:text-muted disabled:opacity-45 disabled:cursor-default"
+          class="border-0 bg-transparent px-1.5 py-0.5 rounded text-12px font-medium text-accent cursor-pointer hover:not-disabled:bg-accent-subtle disabled:text-muted disabled:opacity-45 disabled:cursor-default"
           type="button"
           :disabled="
             cue.review.source === 'confirmed' &&

@@ -96,17 +96,17 @@ export default defineConfig({
     "seg-tab":
       "border-0 bg-transparent min-h-6.5 px-2.5 py-0.5 rounded-6px text-12px font-medium text-muted whitespace-nowrap cursor-pointer aria-[pressed=true]:bg-white aria-[pressed=true]:text-accent aria-[pressed=true]:shadow-[0_1px_2px_rgb(0_0_0/0.06)]",
 
-    // Form controls
+    // Unified Figma-style form controls across the whole app
     "field-control":
-      "w-full min-w-0 min-h-8.5 px-2 py-1.5 rounded-lg border border-field bg-white text-13px font-normal text-ink outline-none focus:border-accent disabled:opacity-50",
-    "field-label": "min-w-0 grid gap-1 text-12px font-medium text-ink",
+      "w-full min-w-0 min-h-8 px-2.5 py-1.5 rounded-6px border border-transparent bg-subtle text-13px font-normal text-ink outline-none transition-colors hover:border-field focus:bg-white focus:border-accent placeholder:text-muted/75 disabled:opacity-50",
+    "field-label": "min-w-0 grid gap-1.5 text-12px font-semibold text-ink",
     "label-inline": "inline-flex items-center gap-1.5",
 
-    // Figma-style inspector controls
+    // Compact inspector controls (aligned with field-control surface)
     "fig-control":
       "h-7.5 min-h-7.5 px-2 rounded-6px border border-transparent bg-subtle text-12px font-normal text-ink outline-none transition-colors hover:border-field focus:bg-white focus:border-accent disabled:opacity-50",
     "fig-num":
-      "flex items-center gap-1 h-7.5 px-2 rounded-6px border border-transparent bg-subtle transition-colors hover:border-field focus-within:bg-white focus-within:border-accent",
+      "flex items-center gap-1.5 h-7.5 px-2 rounded-6px border border-transparent bg-subtle transition-colors hover:border-field focus-within:bg-white focus-within:border-accent",
     "fig-num-input":
       "no-spin w-full min-w-0 h-full border-0 p-0 bg-transparent text-12px text-ink text-right tabular-nums outline-none",
 

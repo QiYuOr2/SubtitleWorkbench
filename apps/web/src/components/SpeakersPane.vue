@@ -17,15 +17,15 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <section class="grid gap-3" aria-labelledby="speakers-heading">
-    <div class="section-head">
-      <h2 id="speakers-heading" class="text-14px font-semibold">角色与显示标识</h2>
+  <section class="grid" aria-labelledby="speakers-heading">
+    <div class="section-head pb-3 border-b border-line">
+      <h2 id="speakers-heading" class="text-12px font-semibold text-ink">角色与显示标识</h2>
       <button class="btn btn-outline btn-sm" type="button" @click="emit('addSpeaker')">
         <UiIcon name="Plus" /> 新增角色
       </button>
     </div>
 
-    <div class="grid border-y border-line divide-y divide-line">
+    <div class="grid border-b border-line divide-y divide-line">
       <div class="flex items-center justify-between gap-2 py-2.5 text-12px text-ink">
         <span class="label-inline">
           在字幕前显示角色名
@@ -61,39 +61,43 @@ const emit = defineEmits<{
       </div>
     </div>
 
-    <div v-if="props.speakers.length" class="grid gap-2">
+    <div v-if="props.speakers.length" class="grid divide-y divide-line">
       <div
         v-for="sp in props.speakers"
         :key="sp.id"
-        class="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2.5 p-2.5 rounded-lg border border-line bg-subtle"
+        class="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 py-2.5"
       >
-        <input
-          class="color-swatch-input size-7.5 p-0 border-0 bg-transparent cursor-pointer mb-0.5"
-          type="color"
-          :value="sp.color || '#93C5FD'"
-          :aria-label="`${sp.zh_name || sp.id} 专属颜色`"
-          @input="emit('updateSpeaker', sp.id, { color: ($event.target as HTMLInputElement).value }, false)"
-        />
-        <label class="field-label">
-          中文显示名
+        <div class="inline-flex items-center justify-center size-7.5 rounded-6px bg-subtle border border-transparent hover:border-field">
           <input
-            class="field-control"
+            class="color-swatch-input size-4 p-0 border-0 bg-transparent cursor-pointer"
+            type="color"
+            :value="sp.color || '#93C5FD'"
+            :aria-label="`${sp.zh_name || sp.id} 专属颜色`"
+            @input="emit('updateSpeaker', sp.id, { color: ($event.target as HTMLInputElement).value }, false)"
+          />
+        </div>
+        <div class="fig-num">
+          <span class="text-11px text-muted select-none shrink-0">中</span>
+          <input
+            class="w-full min-w-0 h-full border-0 p-0 bg-transparent text-12px text-ink outline-none placeholder:text-muted/70"
             :value="sp.zh_name"
             placeholder="例如 角色A"
+            aria-label="中文显示名"
             @input="emit('updateSpeaker', sp.id, { zh_name: ($event.target as HTMLInputElement).value })"
           />
-        </label>
-        <label class="field-label">
-          日文显示名
+        </div>
+        <div class="fig-num">
+          <span class="text-11px text-muted select-none shrink-0">日</span>
           <input
-            class="field-control"
+            class="w-full min-w-0 h-full border-0 p-0 bg-transparent text-12px text-ink outline-none placeholder:text-muted/70"
             :value="sp.ja_name"
-            placeholder="留空则沿用中文名"
+            placeholder="留空沿用中文名"
+            aria-label="日文显示名"
             @input="emit('updateSpeaker', sp.id, { ja_name: ($event.target as HTMLInputElement).value })"
           />
-        </label>
+        </div>
         <button
-          class="btn btn-ghost btn-sm btn-icon-sm mb-0.5"
+          class="btn btn-ghost btn-sm btn-icon-sm"
           type="button"
           aria-label="移除角色"
           title="移除角色"
@@ -104,7 +108,7 @@ const emit = defineEmits<{
       </div>
     </div>
 
-    <div v-else class="bg-subtle rounded-lg px-3.5 py-5 text-center text-13px text-muted">
+    <div v-else class="mt-3 bg-subtle rounded-6px px-3.5 py-5 text-center text-12px text-muted">
       暂无角色。点击右上角「新增角色」，或在设置中开启说话人分离后自动生成。
     </div>
   </section>

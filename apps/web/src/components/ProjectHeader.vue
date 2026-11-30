@@ -38,7 +38,7 @@ const emit = defineEmits<{
       <span class="w-px h-5 bg-line shrink-0" aria-hidden="true" />
       <select
         v-if="projects.length"
-        class="h-8 max-w-55 px-2.5 rounded-lg border border-field bg-subtle text-13px font-semibold text-ink outline-none focus:border-accent disabled:opacity-50"
+        class="fig-control w-auto max-w-55 text-13px font-semibold"
         aria-label="切换项目"
         :disabled="busy"
         :value="project?.id ?? ''"
