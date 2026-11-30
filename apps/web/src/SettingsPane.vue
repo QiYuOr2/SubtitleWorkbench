@@ -476,10 +476,10 @@ async function submit(action: "save" | "check") {
           <div v-else class="tab-form">
             <div class="shortcut-list">
               <div class="shortcut-row">
-                <div>
-                  <div class="shortcut-name">上一句</div>
-                  <div class="muted shortcut-desc">切换到上一条字幕并同步跳转视频播放点</div>
-                </div>
+                <span class="label-inline shortcut-name">
+                  上一句
+                  <InfoTip text="切换到上一条字幕并同步跳转视频播放点；点击右侧输入框按下组合键即可修改" />
+                </span>
                 <input
                   class="shortcut-input mono"
                   readonly
@@ -491,10 +491,10 @@ async function submit(action: "save" | "check") {
               </div>
 
               <div class="shortcut-row">
-                <div>
-                  <div class="shortcut-name">下一句</div>
-                  <div class="muted shortcut-desc">切换到下一条字幕，在译文输入框打字时也可直接触发</div>
-                </div>
+                <span class="label-inline shortcut-name">
+                  下一句
+                  <InfoTip text="切换到下一条字幕，在译文输入框打字时也可直接触发；点击右侧输入框按下组合键即可修改" />
+                </span>
                 <input
                   class="shortcut-input mono"
                   readonly
@@ -611,12 +611,10 @@ async function submit(action: "save" | "check") {
   font-size: 13px;
   font-weight: 600;
 }
-.shortcut-desc {
-  font-size: 12px;
-  margin-top: 2px;
-}
-.shortcut-input {
-  width: 148px;
+input.shortcut-input {
+  width: 180px;
+  max-width: 180px;
+  flex: 0 0 180px;
   text-align: center;
   cursor: pointer;
 }
