@@ -63,9 +63,8 @@ func compileASS(item project) string {
 	if item.Style.TargetWeight >= 600 {
 		targetBoldFlag = -1
 	}
-	boxPad := max(8, item.Style.TargetSize/5)
-	fmt.Fprintf(&ass, "Style: Box,%s,%d,&HFF000000,&HFF000000,%s,&HFF000000,%d,0,0,0,100,100,0,0,3,%d,0,2,%d,%d,0,1\n",
-		targetFont, item.Style.TargetSize, backColor, targetBoldFlag, boxPad, marginX, marginX)
+	fmt.Fprintf(&ass, "Style: Box,%s,%d,%s,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,0,0,0,1\n",
+		targetFont, item.Style.TargetSize, backColor)
 	fmt.Fprintf(&ass, "Style: Target,%s,%d,%s,&H00FFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%d,0,2,%d,%d,0,1\n",
 		targetFont, item.Style.TargetSize, targetColor, targetBoldFlag, item.Style.OutlineWidth, marginX, marginX)
 	ass.WriteString("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
@@ -141,35 +140,25 @@ func compileASS(item project) string {
 			text = sourcePart
 		}
 		name := strings.NewReplacer(",", "，", "\n", " ", "\r", " ").Replace(zhSpeaker)
+		textAnchor := anchor
 		if eff.ShowBox && eff.BoxOpacity > 0 {
 			cueBoxAlpha := opacityToASSAlpha(eff.BoxOpacity)
-			cueBoxPad := max(8, eff.TargetSize/5)
-			boxSourcePart := ""
-			if source != "" {
-				boxSourcePart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&\3a&H%s&\bord%d}%s`, cueSourceFont, eff.SourceSize, eff.SourceWeight, cueBoxAlpha, cueBoxPad, source)
-			}
-			boxTargetPart := ""
+			boxW := max(120, width-2*cueMarginX)
+			padY := max(14, max(eff.TargetSize, eff.SourceSize)/3)
+			textH := 0
 			if target != "" {
-				boxTargetPart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&\3a&H%s&\bord%d}%s`, cueTargetFont, eff.TargetSize, eff.TargetWeight, cueBoxAlpha, cueBoxPad, target)
+				textH += estimateLineCount(target, boxW-32, eff.TargetSize) * int(float64(eff.TargetSize)*1.22)
 			}
-			var boxText string
-			switch {
-			case boxTargetPart != "" && boxSourcePart != "":
-				if eff.Order == "ja-top" {
-					boxText = boxSourcePart + `\N` + boxTargetPart
-				} else {
-					boxText = boxTargetPart + `\N` + boxSourcePart
-				}
-			case boxTargetPart != "":
-				boxText = boxTargetPart
-			default:
-				boxText = boxSourcePart
+			if source != "" {
+				textH += estimateLineCount(source, boxW-32, eff.SourceSize) * int(float64(eff.SourceSize)*1.22)
 			}
-			fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Box,%s,%d,%d,0,,{\\pos(%d,%d)}%s\n",
-				assTime(start), assTime(end), name, cueMarginX, cueMarginX, width/2, anchor, boxText)
+			boxH := max(40, textH+2*padY)
+			textAnchor = max(boxH/2, anchor-padY)
+			fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Box,%s,0,0,0,,{\\an2\\pos(%d,%d)\\bord0\\shad0\\1c&H000000&\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}\n",
+				assTime(start), assTime(end), name, width/2, anchor, cueBoxAlpha, boxW, boxW, boxH, boxH)
 		}
-		fmt.Fprintf(&ass, "Dialogue: 1,%s,%s,Target,%s,%d,%d,0,,{\\pos(%d,%d)}%s\n",
-			assTime(start), assTime(end), name, cueMarginX, cueMarginX, width/2, anchor, text)
+		fmt.Fprintf(&ass, "Dialogue: 1,%s,%s,Target,%s,%d,%d,0,,{\\an2\\pos(%d,%d)}%s\n",
+			assTime(start), assTime(end), name, cueMarginX, cueMarginX, width/2, textAnchor, text)
 	}
 	return ass.String()
 }

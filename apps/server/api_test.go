@@ -135,7 +135,7 @@ func TestCompileASSBoxLayer(t *testing.T) {
 		Cues: []cue{{ID: "c1", SpeechStart: 1000, SpeechEnd: 2000, DisplayStart: 1000, DisplayEnd: 2000, Source: "原文", Target: "译文"}},
 	}
 	withBox := compileASS(item)
-	if !strings.Contains(withBox, "Style: Box,") || !strings.Contains(withBox, "Dialogue: 0,0:00:01.00,0:00:02.00,Box,") {
+	if !strings.Contains(withBox, "Dialogue: 0,0:00:01.00,0:00:02.00,Box,") || !strings.Contains(withBox, `\1a&H4C&\p1}m 0 0 l 1728 0`) {
 		t.Fatalf("expected Box layer when ShowBox=true: %s", withBox)
 	}
 	item.Style.ShowBox = false
