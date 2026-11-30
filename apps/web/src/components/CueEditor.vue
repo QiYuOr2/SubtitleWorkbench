@@ -23,10 +23,8 @@ const emit = defineEmits<{
 }>();
 
 const timing = [
-  { key: "speech_start_ms", label: "语音起", title: "语音起点 (ms)" },
-  { key: "speech_end_ms", label: "语音终", title: "语音终点 (ms)" },
-  { key: "display_start_ms", label: "字幕起", title: "字幕起点 (ms)" },
-  { key: "display_end_ms", label: "字幕终", title: "字幕终点 (ms)" },
+  { key: "display_start_ms", label: "开始", title: "字幕开始时间 (ms)" },
+  { key: "display_end_ms", label: "结束", title: "字幕结束时间 (ms)" },
 ] as const;
 
 const reviewsByField = [
@@ -51,7 +49,7 @@ function updateText(field: "source_text" | "target_text" | "speaker", event: Eve
 }
 
 function updateTiming(
-  key: "speech_start_ms" | "speech_end_ms" | "display_start_ms" | "display_end_ms",
+  key: "display_start_ms" | "display_end_ms",
   event: Event,
 ) {
   const input = event.target as HTMLInputElement;
@@ -84,8 +82,8 @@ async function runRetranscribe() {
   try {
     const res = await api.retranscribeCue(
       props.projectId,
-      props.cue.speech_start_ms,
-      props.cue.speech_end_ms,
+      props.cue.display_start_ms,
+      props.cue.display_end_ms,
     );
     candidateText.value = res.candidate;
   } catch (failure) {
@@ -206,7 +204,7 @@ function confirmAll() {
       <p v-if="retranscribeError" class="text-11px text-stale-ink font-medium">{{ retranscribeError }}</p>
     </div>
 
-    <!-- Figma-style compact coordinate timing cells -->
+    <!-- Figma-style compact timing cells (start / end only) -->
     <div class="grid gap-1.5">
       <span class="text-12px font-semibold text-ink">时间区间</span>
       <div class="grid grid-cols-2 gap-1.5">
