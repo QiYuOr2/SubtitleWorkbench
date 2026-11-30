@@ -43,6 +43,11 @@ const staleCount = computed(
   () => props.cues.filter((cue) => cue.review.translation === "stale").length,
 );
 
+watch([pendingCount, staleCount], ([pending, stale]) => {
+  if (filter.value === "pending" && pending === 0) filter.value = "all";
+  if (filter.value === "stale" && stale === 0) filter.value = "all";
+});
+
 const filteredCues = computed(() => {
   if (filter.value === "pending") {
     return props.cues.filter(
@@ -74,6 +79,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <div class="flex items-center gap-1 flex-wrap" role="group" aria-label="字幕筛选">
         <button
+          v-if="cues.length > 0"
           class="border border-line bg-subtle text-muted rounded-full px-2.25 py-0.75 text-12px cursor-pointer aria-[pressed=true]:bg-accent-subtle aria-[pressed=true]:text-accent aria-[pressed=true]:border-[#cfd1ee] aria-[pressed=true]:font-medium"
           type="button"
           :aria-pressed="filter === 'all'"
@@ -82,6 +88,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
           全部 ({{ cues.length }})
         </button>
         <button
+          v-if="pendingCount > 0"
           class="border border-line bg-subtle text-muted rounded-full px-2.25 py-0.75 text-12px cursor-pointer aria-[pressed=true]:bg-accent-subtle aria-[pressed=true]:text-accent aria-[pressed=true]:border-[#cfd1ee] aria-[pressed=true]:font-medium"
           type="button"
           :aria-pressed="filter === 'pending'"
@@ -90,7 +97,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
           待复核 ({{ pendingCount }})
         </button>
         <button
-          v-if="staleCount > 0 || filter === 'stale'"
+          v-if="staleCount > 0"
           class="border border-line bg-subtle text-muted rounded-full px-2.25 py-0.75 text-12px cursor-pointer aria-[pressed=true]:bg-accent-subtle aria-[pressed=true]:text-accent aria-[pressed=true]:border-[#cfd1ee] aria-[pressed=true]:font-medium"
           type="button"
           :aria-pressed="filter === 'stale'"
