@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 )
@@ -31,6 +32,47 @@ func cleanASSFont(name, fallback string) string {
 		return fallback
 	}
 	return cleaned
+}
+
+func estimateSegmentWidthPx(segment string, fontSize int) float64 {
+	if fontSize <= 0 {
+		fontSize = 36
+	}
+	var width float64
+	for _, r := range segment {
+		switch {
+		case r == ' ':
+			width += float64(fontSize) * 0.34
+		case r <= 0x007F:
+			width += float64(fontSize) * 0.56
+		default:
+			width += float64(fontSize) * 1.02
+		}
+	}
+	return width
+}
+
+func estimateMaxLineWidthPx(assEscaped string, fontSize int) int {
+	maxW := 0.0
+	for _, seg := range strings.Split(assEscaped, `\N`) {
+		if w := estimateSegmentWidthPx(seg, fontSize); w > maxW {
+			maxW = w
+		}
+	}
+	return int(math.Ceil(maxW))
+}
+
+func estimateLineCount(assEscaped string, usableWidthPx int, fontSize int) int {
+	if usableWidthPx <= 0 {
+		usableWidthPx = 1
+	}
+	lines := 0
+	for _, seg := range strings.Split(assEscaped, `\N`) {
+		w := estimateSegmentWidthPx(seg, fontSize)
+		wrapped := int(math.Ceil(w / float64(usableWidthPx)))
+		lines += max(1, wrapped)
+	}
+	return max(1, lines)
 }
 
 func compileASS(item project) string {
