@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -66,5 +67,25 @@ func TestOpenStoreMarksStaleRunningJobsInterrupted(t *testing.T) {
 	}
 	if got.Status != "interrupted" {
 		t.Fatalf("want interrupted after restart, got %s", got.Status)
+	}
+}
+
+func TestResolveXXLModelArgs(t *testing.T) {
+	parent := t.TempDir()
+	modelSub := filepath.Join(parent, "faster-whisper-large-v2")
+	if err := os.MkdirAll(modelSub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modelSub, "model.bin"), []byte("ok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	dir1, name1, err := resolveXXLModelArgs(parent)
+	if err != nil || dir1 != parent || name1 != "large-v2" {
+		t.Fatalf("from parent dir: got (%q, %q, %v)", dir1, name1, err)
+	}
+	dir2, name2, err := resolveXXLModelArgs(modelSub)
+	if err != nil || dir2 != parent || name2 != "large-v2" {
+		t.Fatalf("from direct model dir: got (%q, %q, %v)", dir2, name2, err)
 	}
 }

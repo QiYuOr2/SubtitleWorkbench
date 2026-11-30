@@ -117,18 +117,21 @@ func checkModelDir(configured string) toolStatus {
 		report.Error = "模型目录为空"
 		return report
 	}
-	hasBin := false
-	for _, entry := range entries {
-		if entry.Name() == "model.bin" || strings.HasSuffix(entry.Name(), ".bin") || entry.Name() == "config.json" {
-			hasBin = true
-			break
-		}
-	}
-	if !hasBin {
-		report.Version = fmt.Sprintf("目录有效（共 %d 项，未检测到 model.bin，请确认模型格式）", len(entries))
+	if hasModelFiles(configured) {
+		report.Version = fmt.Sprintf("模型目录就绪（%s）", filepath.Base(configured))
 		return report
 	}
-	report.Version = fmt.Sprintf("模型目录就绪（共 %d 项）", len(entries))
+	found := []string{}
+	for _, entry := range entries {
+		if entry.IsDir() && hasModelFiles(filepath.Join(configured, entry.Name())) {
+			found = append(found, entry.Name())
+		}
+	}
+	if len(found) > 0 {
+		report.Version = fmt.Sprintf("检测到 %d 个可用模型：%s", len(found), strings.Join(found, ", "))
+		return report
+	}
+	report.Error = "所选目录及其一级子目录中未检测到 model.bin，请确认选择了正确的 Whisper 模型目录"
 	return report
 }
 

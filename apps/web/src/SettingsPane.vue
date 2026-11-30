@@ -46,6 +46,16 @@ function resetCheck() {
   feedback.value = "";
 }
 
+function handleDeviceChange() {
+  if (!settings.value) return;
+  if (settings.value.asr_device === "cuda") {
+    settings.value.asr_compute_type = "float16";
+  } else if (settings.value.asr_device === "cpu") {
+    settings.value.asr_compute_type = "int8";
+  }
+  resetCheck();
+}
+
 async function submit(action: "save" | "check") {
   if (!settings.value) return;
   busy.value = true;
@@ -201,7 +211,7 @@ async function submit(action: "save" | "check") {
         </label>
         <label>
           推理设备
-          <select v-model="settings.asr_device" :disabled="busy">
+          <select v-model="settings.asr_device" :disabled="busy" @change="handleDeviceChange">
             <option value="cpu">CPU</option>
             <option value="cuda">CUDA (NVIDIA)</option>
             <option value="auto">自动</option>

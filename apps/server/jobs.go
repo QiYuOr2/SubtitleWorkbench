@@ -206,8 +206,13 @@ func (r *jobRunner) runJob(jobID string) {
 			failJob(errors.New("找不到 Python 解释器，请在设置页配置 faster-whisper 所在 Python 路径"))
 			return
 		}
+		pyModelDir, err := resolveDirectModelDir(cfg.ASRModelDir)
+		if err != nil {
+			failJob(err)
+			return
+		}
 		out, err = exec.CommandContext(ctx, pyPath, "-c", fasterWhisperPythonScript,
-			wavPath, cfg.ASRModelDir, cfg.ASRLanguage, cfg.ASRDevice, cfg.ASRComputeType, jsonOutPath,
+			wavPath, pyModelDir, cfg.ASRLanguage, cfg.ASRDevice, cfg.ASRComputeType, jsonOutPath,
 		).CombinedOutput()
 		appendLog(string(out))
 		if err != nil {
@@ -220,9 +225,16 @@ func (r *jobRunner) runJob(jobID string) {
 			failJob(errors.New("找不到 Faster-Whisper-XXL 可执行程序，请在设置页配置路径"))
 			return
 		}
+		modelDir, modelName, err := resolveXXLModelArgs(cfg.ASRModelDir)
+		if err != nil {
+			failJob(err)
+			return
+		}
+		appendLog(fmt.Sprintf("Using Faster-Whisper-XXL model=%s model_dir=%s", modelName, modelDir))
 		args := []string{
 			wavPath,
-			"--model", cfg.ASRModelDir,
+			"--model", modelName,
+			"--model_dir", modelDir,
 			"--output_format", "json",
 			"--output_dir", workDir,
 			"--device", cfg.ASRDevice,
@@ -328,4 +340,44 @@ func mergeTranscribedCues(existing, generated []cue) []cue {
 		return cmp.Compare(a.ID, b.ID)
 	})
 	return merged
+}
+
+func hasModelFiles(dir string) bool {
+	if info, err := os.Stat(filepath.Join(dir, "model.bin")); err == nil && info.Mode().IsRegular() {
+		return true
+	}
+	return false
+}
+
+func resolveDirectModelDir(configured string) (string, error) {
+	if hasModelFiles(configured) {
+		return configured, nil
+	}
+	entries, err := os.ReadDir(configured)
+	if err != nil {
+		return "", fmt.Errorf("无法读取模型目录：%w", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			sub := filepath.Join(configured, entry.Name())
+			if hasModelFiles(sub) {
+				return sub, nil
+			}
+		}
+	}
+	return "", errors.New("所选目录及其一级子目录中未找到 model.bin，请选择包含 Whisper 模型的目录")
+}
+
+func resolveXXLModelArgs(configured string) (modelDir string, modelName string, err error) {
+	direct, err := resolveDirectModelDir(configured)
+	if err != nil {
+		return "", "", err
+	}
+	modelDir = filepath.Dir(direct)
+	base := filepath.Base(direct)
+	modelName = strings.TrimPrefix(base, "faster-whisper-")
+	if modelName == "" {
+		modelName = base
+	}
+	return modelDir, modelName, nil
 }
