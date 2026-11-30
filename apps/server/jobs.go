@@ -259,14 +259,20 @@ func (r *jobRunner) runJob(jobID string) {
 		if cfg.ASRDiarize != "" {
 			args = append(args, "--diarize", cfg.ASRDiarize)
 		}
+		// XXL writes <wavBase>.json in output_dir; remove any stale output first
+		jsonOutPath = filepath.Join(workDir, "audio_16k.json")
+		_ = os.Remove(jsonOutPath)
 		out, err = exec.CommandContext(ctx, xxlPath, args...).CombinedOutput()
 		appendLog(string(out))
 		if err != nil {
-			failJob(fmt.Errorf("Faster-Whisper-XXL 识别失败：%w", err))
-			return
+			// Faster-Whisper-XXL on Windows/CUDA can crash with 0xc0000409 during teardown after writing valid subtitles
+			if info, statErr := os.Stat(jsonOutPath); statErr == nil && info.Size() > 0 && ctx.Err() == nil {
+				appendLog(fmt.Sprintf("提示：Faster-Whisper-XXL 退出阶段返回异常状态 (%v)，但已检测到有效识别结果文件，继续导入。", err))
+			} else {
+				failJob(fmt.Errorf("Faster-Whisper-XXL 识别失败：%w", err))
+				return
+			}
 		}
-		// XXL writes <wavBase>.json in output_dir
-		jsonOutPath = filepath.Join(workDir, "audio_16k.json")
 	}
 
 	// Stage 3: Parse segments and merge into project while preserving locked cues

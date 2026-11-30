@@ -295,10 +295,13 @@ func retranscribeCueClip(ctx context.Context, cfg settings, dataDir, projectID, 
 		if cfg.ASRLanguage != "" && cfg.ASRLanguage != "auto" {
 			args = append(args, "--language", cfg.ASRLanguage)
 		}
-		if out, err := exec.CommandContext(ctx, xxlPath, args...).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("局部重识别失败：%s", strings.TrimSpace(string(out)))
-		}
 		jsonOutPath = filepath.Join(workDir, "clip.json")
+		_ = os.Remove(jsonOutPath)
+		if out, err := exec.CommandContext(ctx, xxlPath, args...).CombinedOutput(); err != nil {
+			if info, statErr := os.Stat(jsonOutPath); statErr != nil || info.Size() == 0 || ctx.Err() != nil {
+				return "", fmt.Errorf("局部重识别失败：%s", strings.TrimSpace(string(out)))
+			}
+		}
 	}
 
 	raw, err := os.ReadFile(jsonOutPath)
