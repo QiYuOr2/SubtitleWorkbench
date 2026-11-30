@@ -244,6 +244,7 @@ onBeforeUnmount(() => {
                 @select="selectCue"
                 @add="addCue"
                 @import-file="wb.importCuesFromFile"
+                @toggle-strip-period="wb.updateStyle({ strip_trailing_period: $event })"
               />
               <CueEditor
                 v-if="wb.selected.value"

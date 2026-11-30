@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import type { Cue, SpeakerProfile } from "../api";
 import { formatSubtitleText, resolveSpeaker, reviews, timecode } from "../subtitles";
+import InfoTip from "./InfoTip.vue";
 import UiIcon from "../UiIcon.vue";
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const emit = defineEmits<{
   select: [id: string];
   add: [];
   importFile: [file: File];
+  toggleStripPeriod: [value: boolean];
 }>();
 
 const upload = ref<HTMLInputElement>();
@@ -171,6 +173,23 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
     </div>
     <div v-else class="bg-subtle rounded-lg px-4 py-5 text-center text-13px text-muted">
       {{ cues.length ? "当前筛选条件下没有字幕。" : "添加字幕，或导入已有的 JSON / ASS。" }}
+    </div>
+
+    <div class="flex items-center justify-between gap-2 pt-0.5 text-12px text-muted">
+      <span class="label-inline">
+        去句末句号
+        <InfoTip text="仅移除每条字幕末尾的「。」，保留句中句号、问号与省略号" />
+      </span>
+      <button
+        type="button"
+        role="switch"
+        class="switch-track"
+        :aria-checked="stripTrailingPeriod"
+        aria-label="去句末句号"
+        @click="emit('toggleStripPeriod', !stripTrailingPeriod)"
+      >
+        <span class="switch-thumb" :class="{ 'translate-x-3': stripTrailingPeriod }" />
+      </button>
     </div>
   </section>
 </template>

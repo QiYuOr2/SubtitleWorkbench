@@ -451,22 +451,6 @@ function updateClampedNumber(
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-2 text-12px text-muted pt-0.5">
-          <span class="label-inline">
-            仅去掉句末句号「。」
-            <InfoTip text="只清理文本末尾的句号，保留句中句号、问号与省略号" />
-          </span>
-          <button
-            type="button"
-            role="switch"
-            class="switch-track"
-            :aria-checked="effectiveStyle.strip_trailing_period"
-            aria-label="仅去掉句末句号"
-            @click="applyPatch({ strip_trailing_period: !effectiveStyle.strip_trailing_period })"
-          >
-            <span class="switch-thumb" :class="{ 'translate-x-3': effectiveStyle.strip_trailing_period }" />
-          </button>
-        </div>
       </div>
     </fieldset>
   </section>
