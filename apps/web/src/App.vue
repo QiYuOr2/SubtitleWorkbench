@@ -243,8 +243,12 @@ onBeforeUnmount(() => {
 
             <StylePane
               v-else-if="wb.panel.value === 'style'"
-              :style="wb.project.value.style"
-              @update="(patch, track) => wb.updateStyle(patch, track)"
+              :global-style="wb.project.value.style"
+              :speakers="wb.project.value.speakers"
+              :selected-cue="wb.selected.value"
+              @update-global="(patch, track) => wb.updateStyle(patch, track)"
+              @update-speaker-style="(id, ov, track) => wb.updateSpeaker(id, { style_override: ov }, track)"
+              @update-cue-style="(id, ov, track) => wb.updateCue(id, { style_override: ov }, track)"
             />
 
             <SpeakersPane

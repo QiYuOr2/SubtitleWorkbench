@@ -117,7 +117,7 @@ func TestCompileASSSortsAndAppliesBilingualStyle(t *testing.T) {
 	if strings.Contains(ass, "第一句。") || strings.Contains(ass, "一番目。") {
 		t.Fatalf("expected trailing period stripped: %s", ass)
 	}
-	if !strings.Contains(ass, `{\fnNoto Sans JP\fs34\b400\c&H00FDE6BA}一番目\N{\fnNoto Sans SC\fs54\b600\c&H008AF0FE}第一句`) {
+	if !strings.Contains(ass, `{\fnNoto Sans JP\fs34\b400\c&H00FDE6BA\bord3}一番目\N{\fnNoto Sans SC\fs54\b600\c&H008AF0FE\bord3}第一句`) {
 		t.Fatalf("expected ja-top order with independent font/size/color: %s", ass)
 	}
 }

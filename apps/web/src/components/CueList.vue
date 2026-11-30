@@ -125,6 +125,7 @@ function handleFileChange(event: Event) {
             <span class="cue-time mono">{{ timecode(cue.display_start_ms) }}</span>
             <span v-if="cue.speaker" class="cue-speaker"><span v-if="resolveSpeaker(speakers, cue.speaker).color" class="spk-dot" :style="{ background: resolveSpeaker(speakers, cue.speaker).color }" />{{ resolveSpeaker(speakers, cue.speaker).zhName }}</span>
             <span v-if="cue.locked" class="muted">已锁定</span>
+            <span v-if="cue.style_override && Object.keys(cue.style_override).length" class="custom-style-tag">自定义样式</span>
           </div>
           <span class="rev-pill" :class="`rev-${cue.review.translation}`">
             {{ reviews[cue.review.translation] }}
@@ -264,6 +265,11 @@ function handleFileChange(event: Event) {
 }
 .cue-ja {
   font-size: 12px;
+}
+.custom-style-tag {
+  font-size: 10px;
+  color: var(--accent);
+  font-weight: 500;
 }
 .rev-pill {
   font-size: 11px;

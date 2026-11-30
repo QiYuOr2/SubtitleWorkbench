@@ -19,6 +19,7 @@ export interface Cue {
   target_text: string;
   speaker: string;
   locked?: boolean;
+  style_override?: StyleOverride;
   review: { source: ReviewState; translation: ReviewState; speaker: ReviewState };
 }
 
@@ -44,11 +45,14 @@ export interface SubtitleStyle {
   use_speaker_color: boolean;
 }
 
+export type StyleOverride = Partial<SubtitleStyle>;
+
 export interface SpeakerProfile {
   id: string;
   zh_name: string;
   ja_name: string;
   color: string;
+  style_override?: StyleOverride;
 }
 
 export interface ProjectSummary {

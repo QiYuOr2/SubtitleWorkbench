@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { api, type Project } from "./api";
-import { formatSubtitleText, resolveSpeaker, timecode } from "./subtitles";
+import { formatSubtitleText, resolveEffectiveStyle, resolveSpeaker, timecode } from "./subtitles";
 import UiIcon from "./UiIcon.vue";
 
 const props = defineProps<{ project: Project; selectedID: string; mediaReloadKey: number; hasActiveJob: boolean }>();
@@ -72,19 +72,29 @@ const videoStyle = computed(() => {
   return { aspectRatio: ratio, maxWidth: `${Math.round(460 * ratio)}px` };
 });
 
+const activeSpeakerProfile = computed(() =>
+  active.value ? props.project.speakers?.find((sp) => sp.id === active.value?.speaker) : undefined,
+);
 const activeSpeaker = computed(() =>
   active.value ? resolveSpeaker(props.project.speakers, active.value.speaker) : { zhName: "", jaName: "" },
 );
+const effectiveStyle = computed(() =>
+  resolveEffectiveStyle(
+    props.project.style,
+    activeSpeakerProfile.value?.style_override,
+    active.value?.style_override,
+  ),
+);
 
 const captionBoxStyle = computed(() => {
-  const layout = props.project.style;
+  const layout = effectiveStyle.value;
   const width = props.project.media.width || 1920;
   const shadow =
     layout.outline_width > 0
       ? `0 1px ${layout.outline_width + 2}px #000, 0 0 ${layout.outline_width + 1}px #000`
       : "none";
   const resolvedTargetColor =
-    layout.use_speaker_color && activeSpeaker.value.color
+    layout.use_speaker_color && activeSpeaker.value.color && !active.value?.style_override?.target_color
       ? activeSpeaker.value.color
       : layout.target_color;
   return {
@@ -106,17 +116,17 @@ const captionBoxStyle = computed(() => {
 
 const activeTargetText = computed(() => {
   if (!active.value) return "";
-  const body = formatSubtitleText(active.value.target_text, props.project.style.strip_trailing_period);
+  const body = formatSubtitleText(active.value.target_text, effectiveStyle.value.strip_trailing_period);
   if (!body) return "";
-  return props.project.style.show_speaker_prefix && activeSpeaker.value.zhName
+  return effectiveStyle.value.show_speaker_prefix && activeSpeaker.value.zhName
     ? `${activeSpeaker.value.zhName}：${body}`
     : body;
 });
 const activeSourceText = computed(() => {
   if (!active.value) return "";
-  const body = formatSubtitleText(active.value.source_text, props.project.style.strip_trailing_period);
+  const body = formatSubtitleText(active.value.source_text, effectiveStyle.value.strip_trailing_period);
   if (!body) return "";
-  return props.project.style.show_speaker_prefix && activeSpeaker.value.jaName
+  return effectiveStyle.value.show_speaker_prefix && activeSpeaker.value.jaName
     ? `${activeSpeaker.value.jaName}：${body}`
     : body;
 });
@@ -255,7 +265,7 @@ defineExpose({ seek });
         {{
           hasVideo && project.media.width ? `${project.media.width} × ${project.media.height}` : ""
         }}<template v-if="hasVideo && project.media.width"> · </template>
-        锚点 {{ project.style.bottom_anchor }}% · {{ timecode(duration, false) }}
+        锚点 {{ effectiveStyle.bottom_anchor }}% · {{ timecode(duration, false) }}
       </span>
     </div>
 
@@ -276,14 +286,14 @@ defineExpose({ seek });
         <div
           v-if="active && !failed"
           class="caption-preview"
-          :class="{ 'is-dragging': dragging, 'is-ja-top': project.style.order === 'ja-top' }"
+          :class="{ 'is-dragging': dragging, 'is-ja-top': effectiveStyle.order === 'ja-top' }"
           :style="captionBoxStyle"
           title="上下拖动可调整字幕底部锚点"
           @pointerdown="onAnchorPointerDown"
           @pointermove="onAnchorPointerMove"
           @pointerup="onAnchorPointerUp"
         >
-          <template v-if="project.style.order === 'ja-top'">
+          <template v-if="effectiveStyle.order === 'ja-top'">
             <span v-if="activeSourceText" class="caption-source">{{ activeSourceText }}</span>
             <span v-if="activeTargetText" class="caption-target">{{ activeTargetText }}</span>
           </template>

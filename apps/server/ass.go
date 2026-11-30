@@ -74,18 +74,29 @@ func compileASS(item project) string {
 	for _, sp := range item.Speakers {
 		speakerByKey[sp.ID] = sp
 	}
-	anchor := height * item.Style.BottomAnchor / 100
 	for _, cue := range ordered {
 		start, end := quantizeCentiseconds(cue.DisplayStart), quantizeCentiseconds(cue.DisplayEnd)
 		if start >= end {
 			continue
 		}
-		source := assText(cue.Source, item.Style.StripTrailingPeriod)
-		target := assText(cue.Target, item.Style.StripTrailingPeriod)
+		sp, hasProfile := speakerByKey[cue.Speaker]
+		var spOverride *styleOverride
+		if hasProfile {
+			spOverride = sp.StyleOverride
+		}
+		eff := mergeStyle(item.Style, spOverride, cue.StyleOverride)
+		anchor := height * eff.BottomAnchor / 100
+		cueMarginX := width * eff.SafeMarginPct / 100
+		cueTargetFont := cleanASSFont(eff.TargetFont, targetFont)
+		cueSourceFont := cleanASSFont(eff.SourceFont, sourceFont)
+		cueTargetColor := hexToASSColor(eff.TargetColor)
+		cueSourceColor := hexToASSColor(eff.SourceColor)
+
+		source := assText(cue.Source, eff.StripTrailingPeriod)
+		target := assText(cue.Target, eff.StripTrailingPeriod)
 		if source == "" && target == "" {
 			continue
 		}
-		sp, hasProfile := speakerByKey[cue.Speaker]
 		zhSpeaker := strings.TrimSpace(cue.Speaker)
 		jaSpeaker := zhSpeaker
 		if hasProfile {
@@ -98,7 +109,7 @@ func compileASS(item project) string {
 				jaSpeaker = zhSpeaker
 			}
 		}
-		if item.Style.ShowSpeakerPrefix {
+		if eff.ShowSpeakerPrefix {
 			if target != "" && zhSpeaker != "" {
 				target = assText(zhSpeaker, false) + "：" + target
 			}
@@ -106,22 +117,21 @@ func compileASS(item project) string {
 				source = assText(jaSpeaker, false) + "：" + source
 			}
 		}
-		cueTargetColor := targetColor
-		if item.Style.UseSpeakerColor && hasProfile && isHexColor(sp.Color) {
+		if eff.UseSpeakerColor && hasProfile && isHexColor(sp.Color) && (cue.StyleOverride == nil || cue.StyleOverride.TargetColor == nil) {
 			cueTargetColor = hexToASSColor(sp.Color)
 		}
 		sourcePart := ""
 		if source != "" {
-			sourcePart = fmt.Sprintf(`{\fn%s\fs%d\b%d\c%s}%s`, sourceFont, item.Style.SourceSize, item.Style.SourceWeight, sourceColor, source)
+			sourcePart = fmt.Sprintf(`{\fn%s\fs%d\b%d\c%s\bord%d}%s`, cueSourceFont, eff.SourceSize, eff.SourceWeight, cueSourceColor, eff.OutlineWidth, source)
 		}
 		targetPart := target
-		if targetPart != "" && (item.Style.Order == "ja-top" || cueTargetColor != targetColor) {
-			targetPart = fmt.Sprintf(`{\fn%s\fs%d\b%d\c%s}%s`, targetFont, item.Style.TargetSize, item.Style.TargetWeight, cueTargetColor, target)
+		if targetPart != "" && (eff.Order == "ja-top" || cueTargetColor != targetColor || cueTargetFont != targetFont || eff.TargetSize != item.Style.TargetSize || eff.TargetWeight != item.Style.TargetWeight || eff.OutlineWidth != item.Style.OutlineWidth) {
+			targetPart = fmt.Sprintf(`{\fn%s\fs%d\b%d\c%s\bord%d}%s`, cueTargetFont, eff.TargetSize, eff.TargetWeight, cueTargetColor, eff.OutlineWidth, target)
 		}
 		var text string
 		switch {
 		case targetPart != "" && sourcePart != "":
-			if item.Style.Order == "ja-top" {
+			if eff.Order == "ja-top" {
 				text = sourcePart + `\N` + targetPart
 			} else {
 				text = targetPart + `\N` + sourcePart
@@ -132,19 +142,21 @@ func compileASS(item project) string {
 			text = sourcePart
 		}
 		name := strings.NewReplacer(",", "，", "\n", " ", "\r", " ").Replace(zhSpeaker)
-		if item.Style.ShowBox && item.Style.BoxOpacity > 0 {
+		if eff.ShowBox && eff.BoxOpacity > 0 {
+			cueBoxAlpha := opacityToASSAlpha(eff.BoxOpacity)
+			cueBoxPad := max(8, eff.TargetSize/5)
 			boxSourcePart := ""
 			if source != "" {
-				boxSourcePart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&}%s`, sourceFont, item.Style.SourceSize, item.Style.SourceWeight, source)
+				boxSourcePart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&\3a&H%s&\bord%d}%s`, cueSourceFont, eff.SourceSize, eff.SourceWeight, cueBoxAlpha, cueBoxPad, source)
 			}
 			boxTargetPart := ""
 			if target != "" {
-				boxTargetPart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&}%s`, targetFont, item.Style.TargetSize, item.Style.TargetWeight, target)
+				boxTargetPart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&\3a&H%s&\bord%d}%s`, cueTargetFont, eff.TargetSize, eff.TargetWeight, cueBoxAlpha, cueBoxPad, target)
 			}
 			var boxText string
 			switch {
 			case boxTargetPart != "" && boxSourcePart != "":
-				if item.Style.Order == "ja-top" {
+				if eff.Order == "ja-top" {
 					boxText = boxSourcePart + `\N` + boxTargetPart
 				} else {
 					boxText = boxTargetPart + `\N` + boxSourcePart
@@ -154,11 +166,11 @@ func compileASS(item project) string {
 			default:
 				boxText = boxSourcePart
 			}
-			fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Box,%s,0,0,0,,{\\pos(%d,%d)}%s\n",
-				assTime(start), assTime(end), name, width/2, anchor, boxText)
+			fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Box,%s,%d,%d,0,,{\\pos(%d,%d)}%s\n",
+				assTime(start), assTime(end), name, cueMarginX, cueMarginX, width/2, anchor, boxText)
 		}
-		fmt.Fprintf(&ass, "Dialogue: 1,%s,%s,Target,%s,0,0,0,,{\\pos(%d,%d)}%s\n",
-			assTime(start), assTime(end), name, width/2, anchor, text)
+		fmt.Fprintf(&ass, "Dialogue: 1,%s,%s,Target,%s,%d,%d,0,,{\\pos(%d,%d)}%s\n",
+			assTime(start), assTime(end), name, cueMarginX, cueMarginX, width/2, anchor, text)
 	}
 	return ass.String()
 }

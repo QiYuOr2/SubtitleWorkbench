@@ -27,16 +27,17 @@ type review struct {
 }
 
 type cue struct {
-	ID           string `json:"id"`
-	SpeechStart  int64  `json:"speech_start_ms"`
-	SpeechEnd    int64  `json:"speech_end_ms"`
-	DisplayStart int64  `json:"display_start_ms"`
-	DisplayEnd   int64  `json:"display_end_ms"`
-	Source       string `json:"source_text"`
-	Target       string `json:"target_text"`
-	Speaker      string `json:"speaker"`
-	Locked       bool   `json:"locked,omitempty"`
-	Review       review `json:"review"`
+	ID            string         `json:"id"`
+	SpeechStart   int64          `json:"speech_start_ms"`
+	SpeechEnd     int64          `json:"speech_end_ms"`
+	DisplayStart  int64          `json:"display_start_ms"`
+	DisplayEnd    int64          `json:"display_end_ms"`
+	Source        string         `json:"source_text"`
+	Target        string         `json:"target_text"`
+	Speaker       string         `json:"speaker"`
+	Locked        bool           `json:"locked,omitempty"`
+	StyleOverride *styleOverride `json:"style_override,omitempty"`
+	Review        review         `json:"review"`
 }
 
 type style struct {
@@ -59,11 +60,94 @@ type style struct {
 	UseSpeakerColor     bool   `json:"use_speaker_color"`
 }
 
+type styleOverride struct {
+	TargetFont          *string `json:"target_font,omitempty"`
+	TargetSize          *int    `json:"target_size,omitempty"`
+	TargetWeight        *int    `json:"target_weight,omitempty"`
+	TargetColor         *string `json:"target_color,omitempty"`
+	SourceFont          *string `json:"source_font,omitempty"`
+	SourceSize          *int    `json:"source_size,omitempty"`
+	SourceWeight        *int    `json:"source_weight,omitempty"`
+	SourceColor         *string `json:"source_color,omitempty"`
+	Order               *string `json:"order,omitempty"`
+	BottomAnchor        *int    `json:"bottom_anchor,omitempty"`
+	ShowBox             *bool   `json:"show_box,omitempty"`
+	BoxOpacity          *int    `json:"box_opacity,omitempty"`
+	OutlineWidth        *int    `json:"outline_width,omitempty"`
+	SafeMarginPct       *int    `json:"safe_margin_pct,omitempty"`
+	StripTrailingPeriod *bool   `json:"strip_trailing_period,omitempty"`
+	ShowSpeakerPrefix   *bool   `json:"show_speaker_prefix,omitempty"`
+	UseSpeakerColor     *bool   `json:"use_speaker_color,omitempty"`
+}
+
+func mergeStyle(base style, overrides ...*styleOverride) style {
+	result := base
+	for _, ov := range overrides {
+		if ov == nil {
+			continue
+		}
+		if ov.TargetFont != nil && strings.TrimSpace(*ov.TargetFont) != "" {
+			result.TargetFont = *ov.TargetFont
+		}
+		if ov.TargetSize != nil {
+			result.TargetSize = *ov.TargetSize
+		}
+		if ov.TargetWeight != nil {
+			result.TargetWeight = *ov.TargetWeight
+		}
+		if ov.TargetColor != nil && isHexColor(*ov.TargetColor) {
+			result.TargetColor = *ov.TargetColor
+		}
+		if ov.SourceFont != nil && strings.TrimSpace(*ov.SourceFont) != "" {
+			result.SourceFont = *ov.SourceFont
+		}
+		if ov.SourceSize != nil {
+			result.SourceSize = *ov.SourceSize
+		}
+		if ov.SourceWeight != nil {
+			result.SourceWeight = *ov.SourceWeight
+		}
+		if ov.SourceColor != nil && isHexColor(*ov.SourceColor) {
+			result.SourceColor = *ov.SourceColor
+		}
+		if ov.Order != nil && (*ov.Order == "zh-top" || *ov.Order == "ja-top") {
+			result.Order = *ov.Order
+		}
+		if ov.BottomAnchor != nil {
+			result.BottomAnchor = *ov.BottomAnchor
+		}
+		if ov.ShowBox != nil {
+			result.ShowBox = *ov.ShowBox
+		}
+		if ov.BoxOpacity != nil {
+			result.BoxOpacity = *ov.BoxOpacity
+		}
+		if ov.OutlineWidth != nil {
+			result.OutlineWidth = *ov.OutlineWidth
+		}
+		if ov.SafeMarginPct != nil {
+			result.SafeMarginPct = *ov.SafeMarginPct
+		}
+		if ov.StripTrailingPeriod != nil {
+			result.StripTrailingPeriod = *ov.StripTrailingPeriod
+		}
+		if ov.ShowSpeakerPrefix != nil {
+			result.ShowSpeakerPrefix = *ov.ShowSpeakerPrefix
+		}
+		if ov.UseSpeakerColor != nil {
+			result.UseSpeakerColor = *ov.UseSpeakerColor
+		}
+	}
+	normalizeStyle(&result)
+	return result
+}
+
 type speakerProfile struct {
-	ID     string `json:"id"`
-	ZhName string `json:"zh_name"`
-	JaName string `json:"ja_name"`
-	Color  string `json:"color"`
+	ID            string         `json:"id"`
+	ZhName        string         `json:"zh_name"`
+	JaName        string         `json:"ja_name"`
+	Color         string         `json:"color"`
+	StyleOverride *styleOverride `json:"style_override,omitempty"`
 }
 
 type project struct {
@@ -504,6 +588,44 @@ func validateEdit(cues []cue, layout *style, speakers []speakerProfile) error {
 		if sp.Color != "" && !isHexColor(sp.Color) {
 			return fmt.Errorf("第 %d 个角色的颜色格式无效", index+1)
 		}
+		if sp.StyleOverride != nil {
+			merged := mergeStyle(*layout, sp.StyleOverride)
+			if err := validateStyleBounds(merged); err != nil {
+				return fmt.Errorf("第 %d 个角色的自定义样式无效：%w", index+1, err)
+			}
+		}
+	}
+	for index, item := range cues {
+		if item.StyleOverride != nil {
+			merged := mergeStyle(*layout, item.StyleOverride)
+			if err := validateStyleBounds(merged); err != nil {
+				return fmt.Errorf("第 %d 条字幕的自定义样式无效：%w", index+1, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateStyleBounds(layout style) error {
+	if layout.TargetSize < 16 || layout.TargetSize > 200 || layout.SourceSize < 12 ||
+		layout.SourceSize > 200 || layout.BottomAnchor < 50 || layout.BottomAnchor > 99 {
+		return errors.New("字幕字号或底部锚点超出范围")
+	}
+	if len(layout.TargetFont) > 120 || len(layout.SourceFont) > 120 {
+		return errors.New("字体名称过长")
+	}
+	if !isHexColor(layout.TargetColor) || !isHexColor(layout.SourceColor) {
+		return errors.New("字幕颜色须为 #RRGGBB 格式")
+	}
+	if layout.Order != "zh-top" && layout.Order != "ja-top" {
+		return errors.New("双语字幕顺序无效")
+	}
+	if layout.TargetWeight < 100 || layout.TargetWeight > 900 || layout.SourceWeight < 100 || layout.SourceWeight > 900 {
+		return errors.New("字体粗细超出范围")
+	}
+	if layout.BoxOpacity < 0 || layout.BoxOpacity > 100 || layout.OutlineWidth < 0 || layout.OutlineWidth > 8 ||
+		layout.SafeMarginPct < 1 || layout.SafeMarginPct > 25 {
+		return errors.New("底框透明度、描边或安全边距超出范围")
 	}
 	return nil
 }

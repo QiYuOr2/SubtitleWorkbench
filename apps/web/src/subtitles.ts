@@ -1,4 +1,4 @@
-import type { Cue, ReviewState, SpeakerProfile, SubtitleStyle } from "./api";
+import type { Cue, ReviewState, SpeakerProfile, StyleOverride, SubtitleStyle } from "./api";
 
 export const reviews: Record<ReviewState, string> = {
   pending: "待复核",
@@ -243,4 +243,16 @@ export function parseASSCues(text: string): Cue[] {
   if (!cues.length) throw new Error("ASS 文件中未找到可解析的 Dialogue 字幕事件");
   if (cues.length > 10000) throw new Error("ASS 字幕超出 10,000 条上限");
   return cues;
+}
+
+export function resolveEffectiveStyle(
+  base: SubtitleStyle,
+  speakerOverride?: StyleOverride,
+  cueOverride?: StyleOverride,
+): SubtitleStyle {
+  return normalizeStyle({
+    ...base,
+    ...(speakerOverride ?? {}),
+    ...(cueOverride ?? {}),
+  });
 }
