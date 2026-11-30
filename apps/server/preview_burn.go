@@ -175,3 +175,145 @@ func (r *jobRunner) runBurnJob(ctx context.Context, item *job, appendLog func(st
 	appendLog("输出视频：" + finalVideo + "\n配套 ASS：" + finalASS)
 	setStage("succeeded", "succeeded", fmt.Sprintf("压制并校验完成：%s", finalVideo))
 }
+
+func proxyVideoPath(dataDir, projectID string) string {
+	if dataDir == "" {
+		return ""
+	}
+	return filepath.Join(dataDir, "projects", projectID, "previews", "proxy.mp4")
+}
+
+func (r *jobRunner) runProxyJob(ctx context.Context, item *job, appendLog func(string), setStage func(string, string, string), failJob func(error)) {
+	cfg, err := r.store.settings()
+	if err != nil {
+		failJob(fmt.Errorf("读取配置失败：%w", err))
+		return
+	}
+	ffmpegPath, err := toolPath("ffmpeg", cfg.FFmpeg)
+	if err != nil {
+		failJob(errors.New("找不到 FFmpeg，请在设置页配置 FFmpeg 路径"))
+		return
+	}
+	proj, mediaPath, err := r.store.project(item.ProjectID)
+	if err != nil {
+		failJob(fmt.Errorf("读取项目失败：%w", err))
+		return
+	}
+	if proj.Media.VideoCodec == "" {
+		failJob(errors.New("当前项目没有视频轨，无需生成审片代理"))
+		return
+	}
+	outPath := proxyVideoPath(r.dataDir, proj.ID)
+	if err := os.MkdirAll(filepath.Dir(outPath), 0700); err != nil {
+		failJob(fmt.Errorf("创建代理目录失败：%w", err))
+		return
+	}
+	partial := outPath + ".partial.mp4"
+	defer os.Remove(partial)
+
+	setStage("running", "proxy", "正在生成 H.264/AAC 浏览器审片代理（导出与压制仍使用原视频）…")
+	out, err := exec.CommandContext(ctx, ffmpegPath,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-i", mediaPath,
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-b:a", "128k",
+		"-movflags", "+faststart",
+		partial,
+	).CombinedOutput()
+	appendLog(string(out))
+	if err != nil {
+		failJob(fmt.Errorf("生成审片代理失败：%w", err))
+		return
+	}
+	if err := os.Rename(partial, outPath); err != nil {
+		failJob(fmt.Errorf("保存代理视频失败：%w", err))
+		return
+	}
+	setStage("succeeded", "succeeded", "H.264 审片代理已生成，刷新播放器即可流畅预览")
+}
+
+func retranscribeCueClip(ctx context.Context, cfg settings, dataDir, projectID, mediaPath string, startMS, endMS int64) (string, error) {
+	ffmpegPath, err := toolPath("ffmpeg", cfg.FFmpeg)
+	if err != nil {
+		return "", errors.New("找不到 FFmpeg，请在设置页配置")
+	}
+	if strings.TrimSpace(cfg.ASRModelDir) == "" {
+		return "", errors.New("尚未配置本地 Whisper 模型目录，请在设置页配置")
+	}
+	clipStart := max(int64(0), startMS-250)
+	clipEnd := endMS + 250
+	if clipEnd <= clipStart {
+		return "", errors.New("该句时间区间无效")
+	}
+	workDir := filepath.Join(dataDir, "projects", projectID, "previews", "clip_"+randomID()[:8])
+	if err := os.MkdirAll(workDir, 0700); err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(workDir)
+
+	wavPath := filepath.Join(workDir, "clip.wav")
+	startSec := fmt.Sprintf("%.3f", float64(clipStart)/1000.0)
+	durSec := fmt.Sprintf("%.3f", float64(clipEnd-clipStart)/1000.0)
+	if out, err := exec.CommandContext(ctx, ffmpegPath,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-ss", startSec, "-t", durSec, "-i", mediaPath,
+		"-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wavPath,
+	).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("切取局部音频失败：%s", strings.TrimSpace(string(out)))
+	}
+
+	var jsonOutPath string
+	if cfg.ASREngine == "faster-whisper-python" {
+		pyPath, err := toolPath("python", cfg.ASRPython)
+		if err != nil {
+			return "", errors.New("找不到 Python 解释器，请在设置页配置")
+		}
+		pyModelDir, err := resolveDirectModelDir(cfg.ASRModelDir)
+		if err != nil {
+			return "", err
+		}
+		jsonOutPath = filepath.Join(workDir, "clip.json")
+		if out, err := exec.CommandContext(ctx, pyPath, "-c", fasterWhisperPythonScript,
+			wavPath, pyModelDir, cfg.ASRLanguage, cfg.ASRDevice, cfg.ASRComputeType, jsonOutPath,
+		).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("局部重识别失败：%s", strings.TrimSpace(string(out)))
+		}
+	} else {
+		xxlPath, err := toolPath("faster-whisper-xxl", cfg.ASRXXLPath)
+		if err != nil {
+			return "", errors.New("找不到 Faster-Whisper-XXL，请在设置页配置")
+		}
+		modelDir, modelName, err := resolveXXLModelArgs(cfg.ASRModelDir)
+		if err != nil {
+			return "", err
+		}
+		args := []string{
+			wavPath, "--model", modelName, "--model_dir", modelDir,
+			"--output_format", "json", "--output_dir", workDir,
+			"--device", cfg.ASRDevice, "--compute_type", cfg.ASRComputeType,
+		}
+		if cfg.ASRLanguage != "" && cfg.ASRLanguage != "auto" {
+			args = append(args, "--language", cfg.ASRLanguage)
+		}
+		if out, err := exec.CommandContext(ctx, xxlPath, args...).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("局部重识别失败：%s", strings.TrimSpace(string(out)))
+		}
+		jsonOutPath = filepath.Join(workDir, "clip.json")
+	}
+
+	raw, err := os.ReadFile(jsonOutPath)
+	if err != nil {
+		return "", errors.New("未能读取局部重识别结果")
+	}
+	cues, err := parseASRSegments(raw, 0)
+	if err != nil {
+		return "", err
+	}
+	parts := make([]string, 0, len(cues))
+	for _, c := range cues {
+		if t := strings.TrimSpace(c.Source); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	return strings.Join(parts, " "), nil
+}

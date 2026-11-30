@@ -4,10 +4,11 @@ import { api, type Project } from "./api";
 import { formatSubtitleText, resolveSpeaker, timecode } from "./subtitles";
 import UiIcon from "./UiIcon.vue";
 
-const props = defineProps<{ project: Project; selectedID: string }>();
+const props = defineProps<{ project: Project; selectedID: string; mediaReloadKey: number; hasActiveJob: boolean }>();
 const emit = defineEmits<{
   time: [milliseconds: number];
   updateAnchor: [anchor: number];
+  generateProxy: [];
 }>();
 
 const player = ref<HTMLMediaElement>();
@@ -264,7 +265,7 @@ defineExpose({ seek });
           ref="player"
           playsinline
           preload="metadata"
-          :src="`/api/media/${project.id}`"
+          :src="`/api/media/${project.id}?v=${mediaReloadKey}`"
           :muted="muted"
           @timeupdate="updateTime"
           @play="onPlay"
@@ -300,7 +301,7 @@ defineExpose({ seek });
           ref="player"
           controls
           preload="metadata"
-          :src="`/api/media/${project.id}`"
+          :src="`/api/media/${project.id}?v=${mediaReloadKey}`"
           @timeupdate="updateTime"
           @play="onPlay"
           @pause="onPauseOrEnd"
@@ -311,7 +312,19 @@ defineExpose({ seek });
     </div>
 
     <p v-if="previewError" class="message" role="alert"><UiIcon name="CircleAlert" />{{ previewError }}</p>
-    <p v-if="failed" class="muted" role="status">浏览器无法播放此文件，字幕仍可编辑。</p>
+    <div v-if="failed" class="message" role="status">
+      <UiIcon name="CircleAlert" />
+      <span>浏览器无法直接解码此视频，可生成 H.264 审片代理（压制仍用原视频）。</span>
+      <button
+        v-if="hasVideo"
+        class="btn outline sm"
+        type="button"
+        :disabled="hasActiveJob"
+        @click="emit('generateProxy')"
+      >
+        {{ hasActiveJob ? "转码中…" : "生成审片代理" }}
+      </button>
+    </div>
 
     <div class="transport-bar">
       <div class="actions">

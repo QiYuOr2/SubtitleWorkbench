@@ -207,7 +207,10 @@ async function submit(action: "save" | "check") {
           <!-- Tab 1: Tools & Output -->
           <form v-if="activeTab === 'tools'" class="tab-form" @submit.prevent="submit('save')">
             <label>
-              <span class="label-inline">FFmpeg <InfoTip text="留空则自动从系统 PATH 查找" /></span>
+              <span class="label-row">
+                <span class="label-inline">FFmpeg <InfoTip text="留空则自动从系统 PATH 查找" /></span>
+                <a class="guide-link" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">官方下载 ↗</a>
+              </span>
               <div class="path-field">
                 <input
                   v-model="settings.ffmpeg"
@@ -299,9 +302,12 @@ async function submit(action: "save" | "check") {
             </label>
 
             <label v-if="settings.asr_engine === 'faster-whisper-xxl'">
-              <span class="label-inline">
-                Faster-Whisper-XXL 程序路径
-                <InfoTip text="选择 faster-whisper-xxl.exe 的绝对路径，留空则从 PATH 查找" />
+              <span class="label-row">
+                <span class="label-inline">
+                  Faster-Whisper-XXL 程序路径
+                  <InfoTip text="选择 faster-whisper-xxl.exe 的绝对路径，留空则从 PATH 查找" />
+                </span>
+                <a class="guide-link" href="https://github.com/Purfview/whisper-standalone-win/releases" target="_blank" rel="noopener noreferrer">前往 GitHub Releases 下载 ↗</a>
               </span>
               <div class="path-field">
                 <input
@@ -345,9 +351,12 @@ async function submit(action: "save" | "check") {
             </label>
 
             <label>
-              <span class="label-inline">
-                Whisper 模型目录
-                <InfoTip text="选择本地 Whisper 模型文件夹或其上级 models 目录，不会自动联网下载" />
+              <span class="label-row">
+                <span class="label-inline">
+                  Whisper 模型目录
+                  <InfoTip text="选择本地 Whisper 模型文件夹或其上级 models 目录，不会自动联网下载" />
+                </span>
+                <a class="guide-link" href="https://huggingface.co/collections/Systran/faster-whisper" target="_blank" rel="noopener noreferrer">前往 Hugging Face 下载模型 ↗</a>
               </span>
               <div class="path-field">
                 <input
@@ -365,6 +374,13 @@ async function submit(action: "save" | "check") {
                   {{ picking === "asr_model_dir" ? "选择中…" : "浏览…" }}
                 </button>
               </div>
+              <span class="model-links muted">
+                常用推荐：
+                <a class="guide-link" href="https://huggingface.co/Systran/faster-whisper-large-v2" target="_blank" rel="noopener noreferrer">large-v2 ↗</a>
+                ·
+                <a class="guide-link" href="https://huggingface.co/Systran/faster-whisper-large-v3" target="_blank" rel="noopener noreferrer">large-v3 ↗</a>
+                （下载后解压到本地目录再用「浏览…」选择）
+              </span>
             </label>
 
             <div class="field-grid-3">
@@ -658,6 +674,25 @@ async function submit(action: "save" | "check") {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--subtle);
+}
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.guide-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: none;
+}
+.guide-link:hover {
+  text-decoration: underline;
+}
+.model-links {
+  font-size: 12px;
+  font-weight: 400;
 }
 .is-err {
   color: var(--stale-ink);

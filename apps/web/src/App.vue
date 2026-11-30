@@ -153,11 +153,14 @@ onBeforeUnmount(() => {
       <main class="workspace-upper" :aria-busy="wb.busy.value">
         <MediaPane
           ref="mediaPane"
-          :key="wb.project.value.id"
+          :key="`${wb.project.value.id}-${wb.mediaReloadKey.value}`"
           :project="wb.project.value"
           :selectedID="wb.selectedID.value"
+          :media-reload-key="wb.mediaReloadKey.value"
+          :has-active-job="!!wb.activeJob.value"
           @time="handleTimeUpdate"
           @update-anchor="wb.updateStyle({ bottom_anchor: $event }, false)"
+          @generate-proxy="wb.startProxy"
         />
 
         <fieldset class="right-pane" :disabled="wb.busy.value">
@@ -244,6 +247,7 @@ onBeforeUnmount(() => {
 
             <ExportPane
               v-else
+              :project-id="wb.project.value.id"
               :exports="wb.exports.value"
               :jobs="wb.jobs.value"
               :has-video="!!wb.project.value.media.video_codec"
@@ -251,6 +255,7 @@ onBeforeUnmount(() => {
               :has-active-job="!!wb.activeJob.value"
               @cancel-job="wb.cancelActiveJob"
               @burn-video="wb.startBurn"
+              @delete-project="wb.deleteCurrentProject"
             />
           </div>
         </fieldset>
@@ -267,6 +272,7 @@ onBeforeUnmount(() => {
         @seek="mediaPane?.seek($event)"
         @set-timing-mode="wb.setTimingMode"
         @update-cue-timing="(id, patch, track) => { wb.selectedID.value = id; wb.updateCue(id, patch, track); }"
+        @shift-all="wb.shiftUnlockedCues"
         @split="wb.splitSelectedCue"
         @merge="wb.mergeWithNextCue"
       />

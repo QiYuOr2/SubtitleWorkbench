@@ -24,9 +24,17 @@ const emit = defineEmits<{
   ];
   split: [];
   merge: [];
+  shiftAll: [deltaMs: number];
 }>();
 
 const collapsed = ref(false);
+const shiftMs = ref(0);
+
+function applyShift() {
+  if (!Number.isFinite(shiftMs.value) || shiftMs.value === 0) return;
+  emit("shiftAll", Math.round(shiftMs.value));
+  shiftMs.value = 0;
+}
 const peaks = ref<number[]>([]);
 const loadingWave = ref(false);
 
@@ -180,6 +188,26 @@ function onBarPointerUp() {
       </div>
 
       <div class="actions">
+        <div class="shift-inline">
+          <input
+            v-model.number="shiftMs"
+            type="number"
+            step="50"
+            class="shift-input mono"
+            placeholder="±ms"
+            aria-label="整轨平移毫秒数"
+            @keydown.enter.prevent="applyShift"
+          />
+          <button
+            type="button"
+            class="btn outline sm"
+            :disabled="!shiftMs"
+            title="将所有未锁定字幕整体平移指定毫秒"
+            @click="applyShift"
+          >
+            整轨平移
+          </button>
+        </div>
         <button
           type="button"
           class="btn outline sm"
@@ -314,6 +342,17 @@ function onBarPointerUp() {
 }
 .drag-hint {
   font-size: 11px;
+}
+.shift-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+input.shift-input {
+  width: 78px;
+  min-height: 30px;
+  padding: 2px 6px;
+  font-size: 12px;
 }
 .timeline-lanes {
   display: grid;

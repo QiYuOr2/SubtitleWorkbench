@@ -290,6 +290,28 @@ func (s store) create(item project, path string) error {
 	return err
 }
 
+func (s store) deleteProject(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM exports WHERE project_id = ?", id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM jobs WHERE project_id = ?", id); err != nil {
+		return err
+	}
+	res, err := tx.Exec("DELETE FROM projects WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return tx.Commit()
+}
+
 func (s store) update(item project) (bool, error) {
 	normalizeProject(&item)
 	data, err := json.Marshal(item)

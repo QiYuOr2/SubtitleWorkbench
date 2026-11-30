@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { Cue, SpeakerProfile } from "../api";
+import { ref } from "vue";
+import { api, type Cue, type SpeakerProfile } from "../api";
 import { formatShortcutLabel } from "../shortcuts";
 import InfoTip from "./InfoTip.vue";
 import UiIcon from "../UiIcon.vue";
 
 const props = defineProps<{
+  projectId: string;
   cue: Cue;
   speakers: SpeakerProfile[];
   hasPrev: boolean;
@@ -70,6 +72,37 @@ function toggleReview(key: "source" | "translation" | "speaker") {
   });
 }
 
+const retranscribing = ref(false);
+const candidateText = ref("");
+const retranscribeError = ref("");
+
+async function runRetranscribe() {
+  if (retranscribing.value) return;
+  retranscribing.value = true;
+  retranscribeError.value = "";
+  candidateText.value = "";
+  try {
+    const res = await api.retranscribeCue(
+      props.projectId,
+      props.cue.speech_start_ms,
+      props.cue.speech_end_ms,
+    );
+    candidateText.value = res.candidate;
+  } catch (failure) {
+    retranscribeError.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    retranscribing.value = false;
+  }
+}
+
+function applyCandidate() {
+  if (!candidateText.value) return;
+  const nextReview = { ...props.cue.review, source: "pending" as const };
+  if (props.cue.target_text) nextReview.translation = "stale";
+  emit("update", { source_text: candidateText.value, review: nextReview });
+  candidateText.value = "";
+}
+
 function confirmAll() {
   emit("update", {
     review: { source: "confirmed", translation: "confirmed", speaker: "confirmed" },
@@ -124,13 +157,31 @@ function confirmAll() {
       <span class="label-inline">译文 <InfoTip text="中文主字幕" /></span>
       <textarea rows="2" :value="cue.target_text" @input="updateText('target_text', $event)" />
     </label>
-    <label>
-      <span class="label-inline">
-        原文
-        <InfoTip text="日文副字幕；修改原文后未同步修改的译文将自动标为「可能过期」" />
-      </span>
+    <div class="source-field">
+      <div class="source-head">
+        <span class="label-inline field-label">
+          原文
+          <InfoTip text="日文副字幕；修改原文后未同步修改的译文将自动标为「可能过期」" />
+        </span>
+        <button
+          class="confirm-all-link"
+          type="button"
+          :disabled="retranscribing"
+          @click="runRetranscribe"
+        >
+          {{ retranscribing ? "重识别中…" : "局部重识别" }}
+        </button>
+      </div>
       <textarea rows="2" :value="cue.source_text" @input="updateText('source_text', $event)" />
-    </label>
+      <div v-if="candidateText" class="candidate-bar">
+        <span class="candidate-text">候选：{{ candidateText }}</span>
+        <div class="actions">
+          <button class="confirm-all-link" type="button" @click="applyCandidate">采用</button>
+          <button class="confirm-all-link muted" type="button" @click="candidateText = ''">忽略</button>
+        </div>
+      </div>
+      <p v-if="retranscribeError" class="stale-dot">{{ retranscribeError }}</p>
+    </div>
 
     <div class="timing-grid">
       <label v-for="field in timing" :key="field.key">
@@ -222,6 +273,33 @@ function confirmAll() {
 }
 .kbd-hint {
   font-size: 11px;
+}
+.source-field {
+  display: grid;
+  gap: 4px;
+}
+.source-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.field-label {
+  font-size: 12px;
+  font-weight: 500;
+}
+.candidate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--accent-subtle);
+  font-size: 12px;
+}
+.candidate-text {
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 .timing-grid {
   display: grid;

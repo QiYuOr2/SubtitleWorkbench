@@ -3,6 +3,7 @@ import type { Export, Job } from "../api";
 import UiIcon from "../UiIcon.vue";
 
 defineProps<{
+  projectId: string;
   exports: Export[];
   jobs: Job[];
   hasVideo: boolean;
@@ -13,6 +14,7 @@ defineProps<{
 const emit = defineEmits<{
   cancelJob: [];
   burnVideo: [];
+  deleteProject: [];
 }>();
 
 const statusText: Record<string, string> = {
@@ -45,7 +47,7 @@ const statusText: Record<string, string> = {
       <ul v-else class="job-list">
         <li v-for="item in jobs" :key="item.id" class="job-item">
           <div class="job-head">
-            <strong>{{ item.kind === "transcribe" ? "提取并识别" : item.kind === "translate" ? "自动翻译" : item.kind === "burn" ? "压制成品视频" : item.kind }}</strong>
+            <strong>{{ item.kind === "transcribe" ? "提取并识别" : item.kind === "translate" ? "自动翻译" : item.kind === "burn" ? "压制成品视频" : item.kind === "proxy" ? "生成审片代理" : item.kind }}</strong>
             <span class="job-badge" :class="`st-${item.status}`">
               {{ statusText[item.status] || item.status }}
             </span>
@@ -85,6 +87,23 @@ const statusText: Record<string, string> = {
           </time>
         </li>
       </ul>
+    </div>
+
+    <div class="group-block project-manage">
+      <h2 class="pane-title">项目归档与管理</h2>
+      <div class="actions">
+        <a class="btn outline sm" :href="`/api/projects/${projectId}/bundle`" download>
+          <UiIcon name="Download" /> 导出项目包 (JSON)
+        </a>
+        <button
+          class="btn ghost sm danger-btn"
+          type="button"
+          :disabled="hasActiveJob"
+          @click="emit('deleteProject')"
+        >
+          <UiIcon name="Trash" /> 删除项目
+        </button>
+      </div>
     </div>
   </section>
 </template>
@@ -195,5 +214,15 @@ const statusText: Record<string, string> = {
 }
 .export-list time {
   padding-left: 28px;
+}
+.project-manage {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.project-manage a {
+  text-decoration: none;
+}
+.danger-btn {
+  color: var(--stale-ink);
 }
 </style>

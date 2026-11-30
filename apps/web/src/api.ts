@@ -173,7 +173,7 @@ export const api = {
   export: ({ id, revision }: Project) =>
     request<Export>(`/projects/${id}/exports`, "POST", { revision }),
   jobs: (id: string) => request<Job[]>(`/projects/${id}/jobs`),
-  createJob: (id: string, kind: "transcribe" | "translate" | "burn") =>
+  createJob: (id: string, kind: "transcribe" | "translate" | "burn" | "proxy") =>
     request<Job>(`/projects/${id}/jobs`, "POST", { kind }),
   cancelJob: (jobId: string) => request<Job>(`/jobs/${jobId}/cancel`, "POST", {}),
   settings: () => request<Settings>("/settings"),
@@ -183,4 +183,7 @@ export const api = {
     request<{ path: string }>("/system/pick-path", "POST", { kind, preset }),
   previewFrame: (id: string, time_ms: number) =>
     requestBlob(`/projects/${id}/preview-frame`, { time_ms }),
+  deleteProject: (id: string) => request<{ deleted: string }>(`/projects/${id}`, "DELETE"),
+  retranscribeCue: (id: string, start_ms: number, end_ms: number) =>
+    request<{ candidate: string }>(`/projects/${id}/retranscribe-cue`, "POST", { start_ms, end_ms }),
 };

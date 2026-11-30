@@ -36,6 +36,9 @@ func (a api) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/projects", a.create)
 	mux.HandleFunc("GET /api/projects/{id}", a.get)
 	mux.HandleFunc("PUT /api/projects/{id}", a.edit)
+	mux.HandleFunc("DELETE /api/projects/{id}", a.deleteProject)
+	mux.HandleFunc("GET /api/projects/{id}/bundle", a.downloadBundle)
+	mux.HandleFunc("POST /api/projects/{id}/retranscribe-cue", a.retranscribeCue)
 	mux.HandleFunc("GET /api/media/{id}", a.media)
 	mux.HandleFunc("GET /api/media/{id}/waveform", a.waveform)
 	mux.HandleFunc("GET /api/projects/{id}/exports", a.exports)
@@ -246,7 +249,15 @@ func (a api) media(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	file, err := os.Open(path)
+	servePath := path
+	if r.URL.Query().Get("source") != "1" && a.runner != nil {
+		if proxy := proxyVideoPath(a.runner.dataDir, item.ID); proxy != "" {
+			if info, statErr := os.Stat(proxy); statErr == nil && info.Mode().IsRegular() {
+				servePath = proxy
+			}
+		}
+	}
+	file, err := os.Open(servePath)
 	if err != nil {
 		fail(w, http.StatusNotFound, "找不到项目的媒体文件")
 		return
@@ -257,7 +268,7 @@ func (a api) media(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "找不到项目的媒体文件")
 		return
 	}
-	kind := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
+	kind := mime.TypeByExtension(strings.ToLower(filepath.Ext(servePath)))
 	if !strings.HasPrefix(kind, "audio/") && !strings.HasPrefix(kind, "video/") {
 		kind = "application/octet-stream"
 	}
@@ -563,4 +574,75 @@ func (a api) previewFrame(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", fmt.Sprint(len(pngBytes)))
 	w.WriteHeader(http.StatusOK)
 	w.Write(pngBytes)
+}
+
+func (a api) deleteProject(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := a.store.deleteProject(id); err != nil {
+		internal(w, err)
+		return
+	}
+	if a.runner != nil && a.runner.dataDir != "" {
+		_ = os.RemoveAll(filepath.Join(a.runner.dataDir, "projects", id))
+	}
+	send(w, http.StatusOK, map[string]string{"deleted": id})
+}
+
+func (a api) downloadBundle(w http.ResponseWriter, r *http.Request) {
+	item, _, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	data, err := json.MarshalIndent(item, "", "  ")
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	name := strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '_'
+		}
+		return r
+	}, item.Name)
+	name = strings.Trim(name, " .")
+	if name == "" {
+		name = "project"
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fmt.Sprintf("%s_r%d_project.json", name, item.Revision)}))
+	w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+	if r.Method != http.MethodHead {
+		w.Write(data)
+	}
+}
+
+func (a api) retranscribeCue(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		StartMS int64 `json:"start_ms"`
+		EndMS   int64 `json:"end_ms"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	item, mediaPath, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	cfg, err := a.store.settings()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	dataDir := ""
+	if a.runner != nil {
+		dataDir = a.runner.dataDir
+	}
+	candidate, err := retranscribeCueClip(r.Context(), cfg, dataDir, item.ID, mediaPath, input.StartMS, input.EndMS)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	send(w, http.StatusOK, map[string]string{"candidate": candidate})
 }

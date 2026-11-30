@@ -52,6 +52,7 @@ export function useWorkbench() {
   const notice = ref("");
   const createError = ref("");
   const currentTime = ref(0);
+  const mediaReloadKey = ref(0);
 
   const undoStack = ref<Snapshot[]>([]);
   const redoStack = ref<Snapshot[]>([]);
@@ -100,6 +101,7 @@ export function useWorkbench() {
               redoStack.value = [];
               selectedID.value = refreshed.cues[0]?.id ?? "";
               notice.value = latest.message;
+              if (latest.kind === "proxy") mediaReloadKey.value++;
             } else if (latest.status === "failed") {
               error.value = latest.message;
             } else if (latest.status === "cancelled") {
@@ -398,7 +400,7 @@ export function useWorkbench() {
     dirty.value = false;
   }
 
-  function startJob(kind: "transcribe" | "translate" | "burn", startNotice: string) {
+  function startJob(kind: "transcribe" | "translate" | "burn" | "proxy", startNotice: string) {
     if (!project.value || activeJob.value) return;
     void run(async () => {
       await save();
@@ -416,6 +418,55 @@ export function useWorkbench() {
     startJob("translate", "已开始批量自动翻译，已完成批次会自动保存");
   const startBurn = () =>
     startJob("burn", "已开始 FFmpeg 压制视频（生成 _修订版，不会覆盖原视频）");
+  const startProxy = () =>
+    startJob("proxy", "正在后台生成 H.264 审片代理（导出与压制仍使用原视频）");
+
+  function shiftUnlockedCues(deltaMs: number) {
+    if (!project.value || !Number.isFinite(deltaMs) || deltaMs === 0) return;
+    const duration = project.value.media.duration_ms;
+    recordHistory();
+    let count = 0;
+    project.value.cues = project.value.cues.map((cue) => {
+      if (cue.locked) return cue;
+      const len = cue.display_end_ms - cue.display_start_ms;
+      const nextStart = Math.max(0, Math.min(Math.max(0, duration - len), cue.display_start_ms + deltaMs));
+      count++;
+      return {
+        ...cue,
+        display_start_ms: Math.round(nextStart),
+        display_end_ms: Math.round(nextStart + len),
+        review: { ...cue.review },
+      };
+    });
+    notice.value = `已将 ${count} 条未锁定字幕整体平移 ${deltaMs > 0 ? "+" : ""}${deltaMs}ms`;
+  }
+
+  async function deleteCurrentProject() {
+    if (!project.value) return;
+    if (!window.confirm(`确定删除项目「${project.value.name}」及其导出记录与缓存？（不会删除原视频文件）`)) {
+      return;
+    }
+    const targetID = project.value.id;
+    await run(async () => {
+      await api.deleteProject(targetID);
+      projects.value = projects.value.filter((item) => item.id !== targetID);
+      project.value = undefined;
+      exports.value = [];
+      jobs.value = [];
+      selectedID.value = "";
+      dirty.value = false;
+      const next = projects.value[0];
+      if (next) {
+        const [item, records, projectJobs] = await Promise.all([
+          api.project(next.id),
+          api.exports(next.id),
+          api.jobs(next.id),
+        ]);
+        applyProject(item, records, projectJobs);
+      }
+      notice.value = "项目已删除（原视频文件未受影响）";
+    });
+  }
 
   function cancelActiveJob() {
     const current = activeJob.value;
@@ -456,6 +507,7 @@ export function useWorkbench() {
     notice,
     createError,
     currentTime,
+    mediaReloadKey,
     canUndo,
     canRedo,
     run,
@@ -477,6 +529,9 @@ export function useWorkbench() {
     startTranscribe,
     startTranslate,
     startBurn,
+    startProxy,
+    shiftUnlockedCues,
+    deleteCurrentProject,
     cancelActiveJob,
     exportASS,
     undo,
