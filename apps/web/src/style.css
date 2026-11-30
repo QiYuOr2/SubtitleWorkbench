@@ -144,6 +144,14 @@ h2 {
   width: 30px;
   padding: 0;
 }
+.btn:has(> .icon:first-child):not(.icon-button) {
+  padding-left: 9px;
+  padding-right: 14px;
+}
+.btn.sm:has(> .icon:first-child):not(.icon-button) {
+  padding-left: 7px;
+  padding-right: 11px;
+}
 .seg-tabs {
   display: inline-flex;
   background: var(--subtle);
