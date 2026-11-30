@@ -96,17 +96,16 @@ const captionBoxStyle = computed(() => {
     bottom: `${100 - layout.bottom_anchor}%`,
     ...(layout.box_mode === "fit"
       ? {
-          left: "50%",
-          right: "auto",
-          transform: "translateX(-50%)",
+          left: `${layout.safe_margin_pct}%`,
+          right: `${layout.safe_margin_pct}%`,
+          marginInline: "auto",
           width: "fit-content",
-          maxWidth: `${100 - layout.safe_margin_pct * 2}%`,
           padding: "5px 16px",
         }
       : {
           left: `${layout.safe_margin_pct}%`,
           right: `${layout.safe_margin_pct}%`,
-          transform: "none",
+          marginInline: "0",
           width: "auto",
           padding: "5px 12px",
         }),

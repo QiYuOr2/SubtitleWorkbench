@@ -373,7 +373,7 @@ function updateClampedNumber(
               :value="effectiveStyle.box_opacity"
               @input="updateClampedNumber('box_opacity', 0, 100, $event, false)"
             />
-            <div class="fig-num w-14.5 shrink-0" title="底框不透明度 (%)">
+            <div class="fig-num w-18 gap-1 shrink-0" title="底框不透明度 (%)">
               <input
                 type="number"
                 class="fig-num-input"
