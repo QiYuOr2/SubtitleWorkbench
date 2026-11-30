@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -16,6 +18,72 @@ type translateItem struct {
 	ID      string `json:"id"`
 	Speaker string `json:"speaker,omitempty"`
 	Source  string `json:"source_text"`
+}
+
+type translateContextLine struct {
+	Speaker string `json:"speaker,omitempty"`
+	Source  string `json:"source_text"`
+	Target  string `json:"target_text,omitempty"`
+}
+
+type translatePayload struct {
+	PrevContext []translateContextLine `json:"prev_context,omitempty"`
+	Items       []translateItem        `json:"items"`
+	NextContext []translateContextLine `json:"next_context,omitempty"`
+}
+
+func resolveSpeakerLabel(speakers []speakerProfile, id string) string {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" {
+		return ""
+	}
+	for _, sp := range speakers {
+		if sp.ID == trimmed {
+			if zh := strings.TrimSpace(sp.ZhName); zh != "" {
+				return zh
+			}
+			if ja := strings.TrimSpace(sp.JaName); ja != "" {
+				return ja
+			}
+			return trimmed
+		}
+	}
+	return trimmed
+}
+
+func buildContextWindow(
+	ordered []cue,
+	speakers []speakerProfile,
+	translatedByID map[string]string,
+	firstIdx, lastIdx, prevLimit, nextLimit int,
+) ([]translateContextLine, []translateContextLine) {
+	prev := make([]translateContextLine, 0, prevLimit)
+	for i := firstIdx - 1; i >= 0 && len(prev) < prevLimit; i-- {
+		src := strings.TrimSpace(ordered[i].Source)
+		if src == "" {
+			continue
+		}
+		prev = append(prev, translateContextLine{
+			Speaker: resolveSpeakerLabel(speakers, ordered[i].Speaker),
+			Source:  src,
+			Target:  strings.TrimSpace(translatedByID[ordered[i].ID]),
+		})
+	}
+	slices.Reverse(prev)
+
+	next := make([]translateContextLine, 0, nextLimit)
+	for i := lastIdx + 1; i < len(ordered) && len(next) < nextLimit; i++ {
+		src := strings.TrimSpace(ordered[i].Source)
+		if src == "" {
+			continue
+		}
+		next = append(next, translateContextLine{
+			Speaker: resolveSpeakerLabel(speakers, ordered[i].Speaker),
+			Source:  src,
+			Target:  strings.TrimSpace(translatedByID[ordered[i].ID]),
+		})
+	}
+	return prev, next
 }
 
 func (r *jobRunner) runTranslateJob(ctx context.Context, item *job, appendLog func(string), setStage func(string, string, string), failJob func(error)) {
@@ -37,28 +105,44 @@ func (r *jobRunner) runTranslateJob(ctx context.Context, item *job, appendLog fu
 		return
 	}
 
-	pending := make([]translateItem, 0, len(proj.Cues))
-	for _, c := range proj.Cues {
+	// Sort cues chronologically so dialogue context always follows real timeline order.
+	ordered := slices.Clone(proj.Cues)
+	slices.SortFunc(ordered, func(a, b cue) int {
+		if c := cmp.Compare(a.DisplayStart, b.DisplayStart); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.DisplayEnd, b.DisplayEnd); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	translatedByID := make(map[string]string, len(ordered))
+	pendingIdx := make([]int, 0, len(ordered))
+	for idx, c := range ordered {
+		if t := strings.TrimSpace(c.Target); t != "" {
+			translatedByID[c.ID] = t
+		}
 		if strings.TrimSpace(c.Source) == "" {
 			continue
 		}
 		if strings.TrimSpace(c.Target) != "" && c.Review.Translation == "confirmed" {
 			continue
 		}
-		pending = append(pending, translateItem{
-			ID:      c.ID,
-			Speaker: c.Speaker,
-			Source:  c.Source,
-		})
+		pendingIdx = append(pendingIdx, idx)
 	}
-	if len(pending) == 0 {
+	if len(pendingIdx) == 0 {
 		setStage("succeeded", "succeeded", "没有需要翻译的字幕（已确认的译文不会被覆盖）")
 		return
 	}
 
-	const batchSize = 20
+	const (
+		batchSize         = 20
+		prevContextWindow = 5
+		nextContextWindow = 3
+	)
 	translatedTotal := 0
-	totalBatches := (len(pending) + batchSize - 1) / batchSize
+	totalBatches := (len(pendingIdx) + batchSize - 1) / batchSize
 	client := &http.Client{Timeout: 120 * time.Second}
 
 	for b := 0; b < totalBatches; b++ {
@@ -67,12 +151,32 @@ func (r *jobRunner) runTranslateJob(ctx context.Context, item *job, appendLog fu
 			return
 		}
 		start := b * batchSize
-		end := min(len(pending), start+batchSize)
-		batch := pending[start:end]
-		item.Progress = max(5, b*100/totalBatches)
-		setStage("running", "translate", fmt.Sprintf("正在翻译第 %d / %d 批（共 %d 句）…", b+1, totalBatches, len(pending)))
+		end := min(len(pendingIdx), start+batchSize)
+		batchIndices := pendingIdx[start:end]
+		batch := make([]translateItem, 0, len(batchIndices))
+		for _, ordIdx := range batchIndices {
+			c := ordered[ordIdx]
+			batch = append(batch, translateItem{
+				ID:      c.ID,
+				Speaker: resolveSpeakerLabel(proj.Speakers, c.Speaker),
+				Source:  c.Source,
+			})
+		}
 
-		results, rawResp, err := callTranslateBatch(ctx, client, baseURL, cfg.TranslateAPIKey, model, cfg.TranslateGlossary, batch)
+		prevCtx, nextCtx := buildContextWindow(
+			ordered,
+			proj.Speakers,
+			translatedByID,
+			batchIndices[0],
+			batchIndices[len(batchIndices)-1],
+			prevContextWindow,
+			nextContextWindow,
+		)
+
+		item.Progress = max(5, b*100/totalBatches)
+		setStage("running", "translate", fmt.Sprintf("正在翻译第 %d / %d 批（带上下文，共 %d 句）…", b+1, totalBatches, len(pendingIdx)))
+
+		results, rawResp, err := callTranslateBatch(ctx, client, baseURL, cfg.TranslateAPIKey, model, cfg.TranslateGlossary, prevCtx, batch, nextCtx)
 		if rawResp != "" {
 			appendLog(fmt.Sprintf("[batch %d/%d] %s", b+1, totalBatches, rawResp))
 		}
@@ -81,7 +185,33 @@ func (r *jobRunner) runTranslateJob(ctx context.Context, item *job, appendLog fu
 			return
 		}
 
-		// Save after every batch so partial progress is never lost
+		// Automatic single retry for any cues skipped by the model in this batch.
+		missing := make([]translateItem, 0)
+		for _, it := range batch {
+			if _, ok := results[it.ID]; !ok {
+				missing = append(missing, it)
+			}
+		}
+		if len(missing) > 0 && len(missing) < len(batch) && ctx.Err() == nil {
+			retryRes, retryRaw, retryErr := callTranslateBatch(ctx, client, baseURL, cfg.TranslateAPIKey, model, cfg.TranslateGlossary, prevCtx, missing, nextCtx)
+			if retryRaw != "" {
+				appendLog(fmt.Sprintf("[batch %d/%d retry %d missing] %s", b+1, totalBatches, len(missing), retryRaw))
+			}
+			if retryErr == nil {
+				for id, text := range retryRes {
+					results[id] = text
+				}
+			}
+		}
+
+		// Update live context map so the next batch sees freshly translated prev_context.
+		for id, text := range results {
+			if strings.TrimSpace(text) != "" {
+				translatedByID[id] = strings.TrimSpace(text)
+			}
+		}
+
+		// Save after every batch so partial progress is never lost.
 		latest, _, err := r.store.project(proj.ID)
 		if err != nil {
 			failJob(fmt.Errorf("刷新项目失败：%w", err))
@@ -116,16 +246,26 @@ func callTranslateBatch(
 	ctx context.Context,
 	client *http.Client,
 	baseURL, apiKey, model, glossary string,
+	prevContext []translateContextLine,
 	batch []translateItem,
+	nextContext []translateContextLine,
 ) (map[string]string, string, error) {
-	systemPrompt := "你是专业的影视双语字幕翻译助手。请将输入 JSON 数组中的每条 source_text 翻译为自然、简洁的简体中文。" +
-		"严格要求：1) 必须仅返回一个 JSON 对象，格式为 {\"translations\": [{\"id\": \"...\", \"target_text\": \"...\"}]}；" +
-		"2) 必须原样保留每条的 id，不得漏句、合并或拆分；3) 不要输出任何解释或 Markdown 代码块；4) 原文不完整时保留省略，不要脑补。"
+	systemPrompt := "你是专业的影视与对话双语字幕翻译助手。请根据完整上下文，将输入 JSON 中 items 数组的每条 source_text 翻译为自然、符合对话语境的简体中文。\n" +
+		"严格要求：\n" +
+		"1) 必须结合 prev_context（前文及已有译文）、items 内部前后句以及 next_context（后文）理解说话人关系、人称称谓（你/您/我/咱们）、省略主语、指代和语气口吻，避免脱离对话语境的孤立直译；\n" +
+		"2) 与 prev_context 中已有译文的称呼、术语和语气保持连贯一致；\n" +
+		"3) 仅翻译 items 中的条目，绝对不要将 prev_context 或 next_context 放入输出；\n" +
+		"4) 必须仅返回一个 JSON 对象，格式为 {\"translations\": [{\"id\": \"...\", \"target_text\": \"...\"}]}，原样保留每条 id，不得漏句、合并或拆分，不要输出任何解释或 Markdown 代码块；\n" +
+		"5) 原文为半句或停顿省略时保持自然衔接，不要凭空脑补不存在的信息。"
 	if strings.TrimSpace(glossary) != "" {
-		systemPrompt += "\n术语表（请优先遵循）：\n" + strings.TrimSpace(glossary)
+		systemPrompt += "\n术语表（请严格优先遵循）：\n" + strings.TrimSpace(glossary)
 	}
 
-	userPayload, err := json.Marshal(batch)
+	userPayload, err := json.Marshal(translatePayload{
+		PrevContext: prevContext,
+		Items:       batch,
+		NextContext: nextContext,
+	})
 	if err != nil {
 		return nil, "", err
 	}
