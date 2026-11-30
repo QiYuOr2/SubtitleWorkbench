@@ -11,6 +11,7 @@ const props = defineProps<{
   currentTime: number;
   selectedID: string;
   timingMode: TimingMode;
+  rangeTranscribing?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -31,13 +32,32 @@ const emit = defineEmits<{
 const collapsed = ref(false);
 const shiftMs = ref(0);
 const rangeMode = ref(false);
-const rangePreview = ref<{ startMs: number; endMs: number } | null>(null);
+const selectedRange = ref<{ startMs: number; endMs: number } | null>(null);
 
 function applyShift() {
   if (!Number.isFinite(shiftMs.value) || shiftMs.value === 0) return;
   emit("shiftAll", Math.round(shiftMs.value));
   shiftMs.value = 0;
 }
+
+function toggleRangeMode() {
+  rangeMode.value = !rangeMode.value;
+  if (!rangeMode.value) {
+    selectedRange.value = null;
+  }
+}
+
+function clearRange() {
+  selectedRange.value = null;
+  rangeMode.value = false;
+}
+
+function confirmTranscribeRange() {
+  if (!selectedRange.value || props.rangeTranscribing) return;
+  const { startMs, endMs } = selectedRange.value;
+  emit("createRange", startMs, endMs);
+}
+
 const peaks = ref<number[]>([]);
 const loadingWave = ref(false);
 
@@ -45,6 +65,8 @@ watch(
   () => props.projectId,
   async (id) => {
     peaks.value = [];
+    selectedRange.value = null;
+    rangeMode.value = false;
     if (!id) return;
     loadingWave.value = true;
     try {
@@ -58,6 +80,18 @@ watch(
   },
   { immediate: true },
 );
+
+// Clear selection automatically once a range transcription finishes
+watch(
+  () => props.rangeTranscribing,
+  (running, prev) => {
+    if (prev && !running) {
+      selectedRange.value = null;
+      rangeMode.value = false;
+    }
+  },
+);
+
 const dragLabel = ref("");
 const safeDuration = computed(() => Math.max(1, props.duration));
 
@@ -103,7 +137,7 @@ function onTrackPointerDown(event: PointerEvent) {
 
   if (rangeMode.value || event.shiftKey) {
     rangeDrag = { left: rect.left, width: rect.width, anchorMs, moved: false };
-    rangePreview.value = { startMs: anchorMs, endMs: anchorMs };
+    selectedRange.value = { startMs: anchorMs, endMs: anchorMs };
     trackEl.setPointerCapture(event.pointerId);
     event.preventDefault();
     return;
@@ -117,22 +151,22 @@ function onTrackPointerMove(event: PointerEvent) {
   const s = Math.min(rangeDrag.anchorMs, curMs);
   const e = Math.max(rangeDrag.anchorMs, curMs);
   if (e - s >= 80) rangeDrag.moved = true;
-  rangePreview.value = { startMs: s, endMs: e };
+  selectedRange.value = { startMs: s, endMs: e };
   dragLabel.value = `框选区间：${timecode(s)} → ${timecode(e)}（${((e - s) / 1000).toFixed(2)}s）`;
 }
 
 function onTrackPointerUp() {
   if (!rangeDrag) return;
   const finished = rangeDrag;
-  const sel = rangePreview.value;
+  const sel = selectedRange.value;
   rangeDrag = null;
-  rangePreview.value = null;
   dragLabel.value = "";
   if (finished.moved && sel && sel.endMs - sel.startMs >= 150) {
-    emit("createRange", sel.startMs, sel.endMs);
-    rangeMode.value = false;
-  } else if (sel) {
+    // Keep selectedRange highlighted and seek to start so the user can preview or confirm transcription
     emit("seek", sel.startMs);
+  } else {
+    selectedRange.value = null;
+    if (sel) emit("seek", sel.startMs);
   }
 }
 
@@ -239,7 +273,7 @@ function onBarPointerUp() {
           </button>
         </div>
         <span class="text-muted tabular-nums text-11px">
-          {{ dragLabel || (rangeMode ? "请在任意轨道拖拽框选一段音频，松开后自动识别生成字幕" : "拖动字幕块调时间；按住 Shift 拖拽或点右侧「框选识别」可补录漏掉的段落") }}
+          {{ dragLabel || "拖动字幕块调时间；点「框选识别」或按住 Shift 拖拽可补录漏句" }}
         </span>
       </div>
 
@@ -247,12 +281,13 @@ function onBarPointerUp() {
         <button
           type="button"
           class="btn btn-outline btn-sm"
-          :class="{ 'btn-active': rangeMode }"
+          :class="{ 'btn-active': rangeMode || !!selectedRange }"
           :aria-pressed="rangeMode"
-          title="开启后在时间轴上拖拽框选一段区间，松开后自动识别并生成字幕"
-          @click="rangeMode = !rangeMode"
+          :disabled="rangeTranscribing"
+          title="在时间轴上拖拽框选一段区间，确认后自动识别并生成字幕"
+          @click="toggleRangeMode"
         >
-          {{ rangeMode ? "框选中（取消）" : "框选识别" }}
+          {{ rangeMode ? "退出框选" : "框选识别" }}
         </button>
         <div class="inline-flex items-center gap-1">
           <div class="fig-num w-23 bg-white border-line" title="整轨平移毫秒数（正数延后，负数提前）">
@@ -303,14 +338,63 @@ function onBarPointerUp() {
       </div>
     </div>
 
+    <!-- Guided range-selection action bar -->
+    <div
+      v-if="rangeMode || selectedRange || rangeTranscribing"
+      class="flex items-center justify-between gap-2 flex-wrap px-3 py-1.5 rounded-6px bg-accent-subtle text-accent text-12px"
+      role="status"
+    >
+      <template v-if="rangeTranscribing">
+        <span class="font-medium">
+          正在识别所选区间
+          <span v-if="selectedRange" class="tabular-nums">
+            {{ timecode(selectedRange.startMs) }} → {{ timecode(selectedRange.endMs) }}
+          </span>
+          （已关闭 VAD 过滤），请稍候…
+        </span>
+      </template>
+      <template v-else-if="selectedRange && selectedRange.endMs - selectedRange.startMs >= 150">
+        <span class="tabular-nums">
+          已框选区间：<strong>{{ timecode(selectedRange.startMs) }} → {{ timecode(selectedRange.endMs) }}</strong>
+          （{{ ((selectedRange.endMs - selectedRange.startMs) / 1000).toFixed(2) }}s，可继续拖拽重选）
+        </span>
+        <div class="actions-row">
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            @click="emit('seek', selectedRange.startMs)"
+          >
+            定位起点
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            @click="confirmTranscribeRange"
+          >
+            识别并生成字幕
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            @click="clearRange"
+          >
+            清除
+          </button>
+        </div>
+      </template>
+      <template v-else>
+        <span>请在下方任意轨道上按住鼠标左键拖动，框选需要补录识别的音频片段。</span>
+      </template>
+    </div>
+
     <div v-show="!collapsed" class="grid gap-1.5">
       <!-- Waveform -->
       <div class="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-2">
         <span class="text-11px text-muted text-right whitespace-nowrap">音频波形</span>
         <div
           data-lane-track
-          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden flex items-center select-none"
-          :class="rangeMode ? 'cursor-crosshair' : 'cursor-pointer'"
+          class="relative h-6 bg-white border rounded-6px overflow-hidden flex items-center select-none"
+          :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-line'"
           @pointerdown="onTrackPointerDown"
           @pointermove="onTrackPointerMove"
           @pointerup="onTrackPointerUp"
@@ -336,9 +420,9 @@ function onBarPointerUp() {
             {{ loadingWave ? "正在提取音频波形…" : "波形不可用（需配置 FFmpeg）" }}
           </span>
           <div
-            v-if="rangePreview"
-            class="absolute inset-y-0 bg-accent/22 border-x border-accent z-2 pointer-events-none"
-            :style="{ left: percent(rangePreview.startMs), right: percent(safeDuration - rangePreview.endMs) }"
+            v-if="selectedRange && selectedRange.endMs > selectedRange.startMs"
+            class="absolute inset-y-0 bg-accent/24 border-x-2 border-accent z-2 pointer-events-none"
+            :style="{ left: percent(selectedRange.startMs), right: percent(safeDuration - selectedRange.endMs) }"
           />
           <div
             class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
@@ -353,8 +437,8 @@ function onBarPointerUp() {
         <span class="text-11px text-muted text-right whitespace-nowrap">语音区间</span>
         <div
           data-lane-track
-          class="relative h-4 bg-[#f1f1f4] border border-[#e4e4e7] rounded-6px overflow-hidden select-none"
-          :class="rangeMode ? 'cursor-crosshair' : 'cursor-pointer'"
+          class="relative h-4 bg-[#f1f1f4] border rounded-6px overflow-hidden select-none"
+          :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-[#e4e4e7]'"
           @pointerdown="onTrackPointerDown"
           @pointermove="onTrackPointerMove"
           @pointerup="onTrackPointerUp"
@@ -374,9 +458,9 @@ function onBarPointerUp() {
             @click.stop="emit('select', cue.id)"
           />
           <div
-            v-if="rangePreview"
-            class="absolute inset-y-0 bg-accent/22 border-x border-accent z-2 pointer-events-none"
-            :style="{ left: percent(rangePreview.startMs), right: percent(safeDuration - rangePreview.endMs) }"
+            v-if="selectedRange && selectedRange.endMs > selectedRange.startMs"
+            class="absolute inset-y-0 bg-accent/24 border-x-2 border-accent z-2 pointer-events-none"
+            :style="{ left: percent(selectedRange.startMs), right: percent(safeDuration - selectedRange.endMs) }"
           />
           <div
             class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
@@ -391,8 +475,8 @@ function onBarPointerUp() {
         <span class="text-11px text-muted text-right whitespace-nowrap">字幕区间</span>
         <div
           data-lane-track
-          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden select-none"
-          :class="rangeMode ? 'cursor-crosshair' : 'cursor-pointer'"
+          class="relative h-6 bg-white border rounded-6px overflow-hidden select-none"
+          :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-line'"
           @pointerdown="onTrackPointerDown"
           @pointermove="onTrackPointerMove"
           @pointerup="onTrackPointerUp"
@@ -432,9 +516,9 @@ function onBarPointerUp() {
             />
           </div>
           <div
-            v-if="rangePreview"
-            class="absolute inset-y-0 bg-accent/22 border-x border-accent z-2 pointer-events-none"
-            :style="{ left: percent(rangePreview.startMs), right: percent(safeDuration - rangePreview.endMs) }"
+            v-if="selectedRange && selectedRange.endMs > selectedRange.startMs"
+            class="absolute inset-y-0 bg-accent/24 border-x-2 border-accent z-2 pointer-events-none"
+            :style="{ left: percent(selectedRange.startMs), right: percent(safeDuration - selectedRange.endMs) }"
           />
           <div
             class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
