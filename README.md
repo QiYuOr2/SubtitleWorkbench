@@ -6,7 +6,7 @@
 [![UnoCSS](https://img.shields.io/badge/UnoCSS-presetWind4-333333.svg)](https://unocss.dev/)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D6.svg)](#快速开始)
 
-运行在 Windows 本地的日→中双语字幕校对、排版与压制工具。Go 单文件后端内嵌 Vue 3 前端与 SQLite，本地离线优先。
+运行在 Windows 本地的日→中双语字幕校对、排版与嵌入工具。Go 单文件后端内嵌 Vue 3 前端与 SQLite，本地离线优先。
 
 ![界面预览](docs/assets/preview.jpg)
 
