@@ -49,6 +49,7 @@ func (a api) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/projects/{id}/jobs", a.createJob)
 	mux.HandleFunc("GET /api/jobs/{id}", a.getJob)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", a.cancelJob)
+	mux.HandleFunc("POST /api/projects/{id}/preview-frame", a.previewFrame)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "未知接口")
 	})
@@ -344,13 +345,19 @@ func (a api) download(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func sanitizeSettings(value settings) settings {
+	value.TranslateKeySet = strings.TrimSpace(value.TranslateAPIKey) != ""
+	value.TranslateAPIKey = ""
+	return value
+}
+
 func (a api) settings(w http.ResponseWriter, r *http.Request) {
 	value, err := a.store.settings()
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	send(w, http.StatusOK, value)
+	send(w, http.StatusOK, sanitizeSettings(value))
 }
 
 func (a api) updateSettings(w http.ResponseWriter, r *http.Request) {
@@ -363,8 +370,17 @@ func (a api) updateSettings(w http.ResponseWriter, r *http.Request) {
 	value.ASRPython = strings.TrimSpace(value.ASRPython)
 	value.ASRXXLPath = strings.TrimSpace(value.ASRXXLPath)
 	value.ASRModelDir = strings.TrimSpace(value.ASRModelDir)
+	value.ExportDir = strings.TrimSpace(value.ExportDir)
+	value.TranslateBaseURL = strings.TrimSpace(value.TranslateBaseURL)
+	value.TranslateModel = strings.TrimSpace(value.TranslateModel)
+	value.TranslateAPIKey = strings.TrimSpace(value.TranslateAPIKey)
+	if value.TranslateAPIKey == "" {
+		if existing, err := a.store.settings(); err == nil {
+			value.TranslateAPIKey = existing.TranslateAPIKey
+		}
+	}
 	normalizeSettings(&value)
-	for _, path := range []string{value.FFmpeg, value.FFprobe, value.ASRPython, value.ASRXXLPath, value.ASRModelDir} {
+	for _, path := range []string{value.FFmpeg, value.FFprobe, value.ASRPython, value.ASRXXLPath, value.ASRModelDir, value.ExportDir} {
 		if path != "" && !filepath.IsAbs(path) {
 			fail(w, http.StatusBadRequest, "工具和模型路径须为绝对路径，留空则使用默认或 PATH")
 			return
@@ -374,7 +390,7 @@ func (a api) updateSettings(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	send(w, http.StatusOK, value)
+	send(w, http.StatusOK, sanitizeSettings(value))
 }
 
 func (a api) check(w http.ResponseWriter, r *http.Request) {
@@ -511,4 +527,40 @@ func (a api) waveform(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	send(w, http.StatusOK, payload)
+}
+
+func (a api) previewFrame(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		TimeMS int64 `json:"time_ms"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	item, mediaPath, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if item.Media.VideoCodec == "" {
+		fail(w, http.StatusUnprocessableEntity, "当前项目没有视频轨，无法生成验收帧")
+		return
+	}
+	cfg, err := a.store.settings()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	dataDir := ""
+	if a.runner != nil {
+		dataDir = a.runner.dataDir
+	}
+	pngBytes, err := renderPreviewFrame(r.Context(), cfg.FFmpeg, dataDir, mediaPath, item, input.TimeMS)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Content-Length", fmt.Sprint(len(pngBytes)))
+	w.WriteHeader(http.StatusOK)
+	w.Write(pngBytes)
 }

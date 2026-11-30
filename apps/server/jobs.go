@@ -54,7 +54,7 @@ func newJobRunner(s store, dataDir string) *jobRunner {
 }
 
 func (r *jobRunner) enqueue(projectID, kind string) (job, error) {
-	if kind != "transcribe" {
+	if kind != "transcribe" && kind != "translate" && kind != "burn" {
 		return job{}, errors.New("不支持的任务类型")
 	}
 	if _, _, err := r.store.project(projectID); err != nil {
@@ -156,6 +156,15 @@ func (r *jobRunner) runJob(jobID string) {
 		}
 		appendLog(err.Error())
 		setStage("failed", "failed", err.Error())
+	}
+
+	if item.Kind == "translate" {
+		r.runTranslateJob(ctx, &item, appendLog, setStage, failJob)
+		return
+	}
+	if item.Kind == "burn" {
+		r.runBurnJob(ctx, &item, appendLog, setStage, failJob)
+		return
 	}
 
 	cfg, err := r.store.settings()

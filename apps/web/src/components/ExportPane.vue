@@ -5,10 +5,14 @@ import UiIcon from "../UiIcon.vue";
 defineProps<{
   exports: Export[];
   jobs: Job[];
+  hasVideo: boolean;
+  hasCues: boolean;
+  hasActiveJob: boolean;
 }>();
 
 const emit = defineEmits<{
   cancelJob: [];
+  burnVideo: [];
 }>();
 
 const statusText: Record<string, string> = {
@@ -26,12 +30,22 @@ const statusText: Record<string, string> = {
 <template>
   <section class="export-pane" aria-labelledby="exports-heading">
     <div class="group-block">
-      <h2 class="pane-title">后台任务</h2>
+      <div class="section-heading">
+        <h2 class="pane-title">后台任务与压制</h2>
+        <button
+          class="btn primary sm"
+          type="button"
+          :disabled="!hasVideo || !hasCues || hasActiveJob"
+          @click="emit('burnVideo')"
+        >
+          压制成品视频
+        </button>
+      </div>
       <p v-if="!jobs.length" class="muted">暂无识别或处理任务</p>
       <ul v-else class="job-list">
         <li v-for="item in jobs" :key="item.id" class="job-item">
           <div class="job-head">
-            <strong>{{ item.kind === "transcribe" ? "提取并识别" : item.kind }}</strong>
+            <strong>{{ item.kind === "transcribe" ? "提取并识别" : item.kind === "translate" ? "自动翻译" : item.kind === "burn" ? "压制成品视频" : item.kind }}</strong>
             <span class="job-badge" :class="`st-${item.status}`">
               {{ statusText[item.status] || item.status }}
             </span>

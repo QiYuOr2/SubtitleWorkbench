@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import type { Cue, ReviewState, SpeakerProfile } from "../api";
-import { reviews } from "../subtitles";
-import UiIcon from "../UiIcon.vue";
+import type { Cue, SpeakerProfile } from "../api";
 import { formatShortcutLabel } from "../shortcuts";
 import InfoTip from "./InfoTip.vue";
+import UiIcon from "../UiIcon.vue";
 
 const props = defineProps<{
   cue: Cue;
@@ -13,6 +12,7 @@ const props = defineProps<{
   prevShortcut: string;
   nextShortcut: string;
 }>();
+
 const emit = defineEmits<{
   update: [patch: Partial<Cue>];
   remove: [];
@@ -28,13 +28,13 @@ const timing = [
 ] as const;
 
 const reviewsByField = [
-  { key: "source", label: "原文审核" },
-  { key: "translation", label: "译文审核" },
-  { key: "speaker", label: "角色审核" },
+  { key: "source", label: "原文" },
+  { key: "translation", label: "译文" },
+  { key: "speaker", label: "角色" },
 ] as const;
 
 function updateText(field: "source_text" | "target_text" | "speaker", event: Event) {
-  const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+  const value = (event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value;
   if (props.cue[field] === value) return;
   const nextReview = { ...props.cue.review };
   if (field === "source_text") {
@@ -63,9 +63,17 @@ function updateTiming(
   emit("update", { [key]: rounded });
 }
 
-function updateReview(key: "source" | "translation" | "speaker", event: Event) {
-  const value = (event.target as HTMLSelectElement).value as ReviewState;
-  emit("update", { review: { ...props.cue.review, [key]: value } });
+function toggleReview(key: "source" | "translation" | "speaker") {
+  const isConfirmed = props.cue.review[key] === "confirmed";
+  emit("update", {
+    review: { ...props.cue.review, [key]: isConfirmed ? "pending" : "confirmed" },
+  });
+}
+
+function confirmAll() {
+  emit("update", {
+    review: { source: "confirmed", translation: "confirmed", speaker: "confirmed" },
+  });
 }
 </script>
 
@@ -117,7 +125,10 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
       <textarea rows="2" :value="cue.target_text" @input="updateText('target_text', $event)" />
     </label>
     <label>
-      <span class="label-inline">原文 <InfoTip text="日文副字幕；修改原文后未同步修改的译文将自动标为「可能过期」" /></span>
+      <span class="label-inline">
+        原文
+        <InfoTip text="日文副字幕；修改原文后未同步修改的译文将自动标为「可能过期」" />
+      </span>
       <textarea rows="2" :value="cue.source_text" @input="updateText('source_text', $event)" />
     </label>
 
@@ -135,30 +146,63 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
       </label>
     </div>
 
-    <div class="field-grid">
-      <label>
-        角色
-        <select :value="cue.speaker" @change="updateText('speaker', $event)">
-          <option value="">未指定</option>
-          <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
-            {{ sp.zh_name || sp.id }}{{ sp.ja_name && sp.ja_name !== sp.zh_name ? ` / ${sp.ja_name}` : "" }}
-          </option>
-          <option
-            v-if="cue.speaker && !speakers.some((sp) => sp.id === cue.speaker)"
-            :value="cue.speaker"
+    <label>
+      角色
+      <select :value="cue.speaker" @change="updateText('speaker', $event)">
+        <option value="">未指定</option>
+        <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
+          {{ sp.zh_name || sp.id
+          }}{{ sp.ja_name && sp.ja_name !== sp.zh_name ? ` / ${sp.ja_name}` : "" }}
+        </option>
+        <option
+          v-if="cue.speaker && !speakers.some((sp) => sp.id === cue.speaker)"
+          :value="cue.speaker"
+        >
+          {{ cue.speaker }}
+        </option>
+      </select>
+    </label>
+
+    <div class="review-box">
+      <div class="review-head">
+        <span class="review-title">审核确认</span>
+        <button
+          class="btn ghost sm"
+          type="button"
+          :disabled="
+            cue.review.source === 'confirmed' &&
+            cue.review.translation === 'confirmed' &&
+            cue.review.speaker === 'confirmed'
+          "
+          @click="confirmAll"
+        >
+          全部确认
+        </button>
+      </div>
+      <div class="review-switches">
+        <div v-for="field in reviewsByField" :key="field.key" class="review-switch-item">
+          <div class="review-item-meta">
+            <span>{{ field.label }}</span>
+            <span
+              v-if="cue.review[field.key] === 'stale'"
+              class="stale-badge"
+              title="原文已修改，请复核后重新确认"
+            >
+              可能过期
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            class="switch-btn"
+            :aria-checked="cue.review[field.key] === 'confirmed'"
+            :aria-label="`${field.label}审核已确认`"
+            @click="toggleReview(field.key)"
           >
-            {{ cue.speaker }}
-          </option>
-        </select>
-      </label>
-      <label v-for="field in reviewsByField" :key="field.key">
-        {{ field.label }}
-        <select :value="cue.review[field.key]" @change="updateReview(field.key, $event)">
-          <option v-for="(label, state) in reviews" :key="state" :value="state">
-            {{ label }}
-          </option>
-        </select>
-      </label>
+            <span class="switch-thumb" />
+          </button>
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -180,9 +224,90 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
+.review-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--subtle);
+  padding: 8px 12px 10px;
+  display: grid;
+  gap: 8px;
+}
+.review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.review-switches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.review-switch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: #fff;
+  font-size: 13px;
+}
+.review-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.stale-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--stale-bg);
+  color: var(--stale-ink);
+  white-space: nowrap;
+}
+.switch-btn {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #d4d4d8;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+.switch-btn[aria-checked="true"] {
+  background: var(--accent);
+}
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  transition: transform 0.15s ease;
+}
+.switch-btn[aria-checked="true"] .switch-thumb {
+  transform: translateX(14px);
+}
 @media (max-width: 640px) {
   .timing-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .review-switches {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SubtitleStyle } from "../api";
-import { COLOR_SWATCHES, JA_FONT_OPTIONS, ZH_FONT_OPTIONS } from "../subtitles";
+import { COLOR_SWATCHES, FONT_WEIGHT_OPTIONS, JA_FONT_OPTIONS, ZH_FONT_OPTIONS } from "../subtitles";
 import InfoTip from "./InfoTip.vue";
 
 const props = defineProps<{ style: SubtitleStyle }>();
@@ -28,7 +28,7 @@ function updateNumber(
         <span>中文主字幕样式</span>
         <span class="muted mono">{{ props.style.target_font }} · {{ props.style.target_size }}px</span>
       </div>
-      <div class="field-grid">
+      <div class="field-grid-3">
         <label>
           中文字体
           <select
@@ -49,6 +49,17 @@ function updateNumber(
             :value="props.style.target_size"
             @change="updateNumber('target_size', $event, true)"
           />
+        </label>
+        <label>
+          文本粗细
+          <select
+            :value="props.style.target_weight"
+            @change="emit('update', { target_weight: Number(($event.target as HTMLSelectElement).value) })"
+          >
+            <option v-for="w in FONT_WEIGHT_OPTIONS" :key="w.value" :value="w.value">
+              {{ w.label }}
+            </option>
+          </select>
         </label>
       </div>
       <div class="color-field">
@@ -81,7 +92,7 @@ function updateNumber(
         <span>日文副字幕样式</span>
         <span class="muted mono">{{ props.style.source_font }} · {{ props.style.source_size }}px</span>
       </div>
-      <div class="field-grid">
+      <div class="field-grid-3">
         <label>
           日文字体
           <select
@@ -102,6 +113,17 @@ function updateNumber(
             :value="props.style.source_size"
             @change="updateNumber('source_size', $event, true)"
           />
+        </label>
+        <label>
+          文本粗细
+          <select
+            :value="props.style.source_weight"
+            @change="emit('update', { source_weight: Number(($event.target as HTMLSelectElement).value) })"
+          >
+            <option v-for="w in FONT_WEIGHT_OPTIONS" :key="w.value" :value="w.value">
+              {{ w.label }}
+            </option>
+          </select>
         </label>
       </div>
       <div class="color-field">
@@ -222,6 +244,11 @@ function updateNumber(
   display: grid;
   gap: 10px;
   background: var(--subtle);
+}
+.field-grid-3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 0.9fr);
+  gap: 8px;
 }
 .style-group-head {
   display: flex;

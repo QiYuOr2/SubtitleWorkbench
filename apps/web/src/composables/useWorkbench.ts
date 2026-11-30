@@ -13,6 +13,7 @@ import {
   applyTimingContinuation,
   emptyCue,
   normalizeStyle,
+  parseASSCues,
   parseCues,
   SPEAKER_PALETTE,
   type TimingMode,
@@ -369,7 +370,8 @@ export function useWorkbench() {
     const activeID = project.value.id;
     await run(async () => {
       if (file.size > 8 * 1024 * 1024) throw new Error("字幕文件须小于 8 MB");
-      const cues = parseCues(await file.text());
+      const rawText = await file.text();
+      const cues = file.name.toLowerCase().endsWith(".ass") ? parseASSCues(rawText) : parseCues(rawText);
       if (project.value?.id !== activeID) return;
       if (project.value.cues.length + cues.length > 10000) {
         throw new Error("项目最多保存 10,000 条字幕");
@@ -396,17 +398,24 @@ export function useWorkbench() {
     dirty.value = false;
   }
 
-  function startTranscribe() {
+  function startJob(kind: "transcribe" | "translate" | "burn", startNotice: string) {
     if (!project.value || activeJob.value) return;
     void run(async () => {
       await save();
       if (!project.value) return;
-      const created = await api.createJob(project.value.id, "transcribe");
+      const created = await api.createJob(project.value.id, kind);
       jobs.value.unshift(created);
-      notice.value = "已开始提取音轨并识别字幕，可在顶部或「导出与任务」查看进度";
+      notice.value = startNotice;
       ensurePolling();
     });
   }
+
+  const startTranscribe = () =>
+    startJob("transcribe", "已开始提取音轨并识别字幕，可在顶部或「导出与任务」查看进度");
+  const startTranslate = () =>
+    startJob("translate", "已开始批量自动翻译，已完成批次会自动保存");
+  const startBurn = () =>
+    startJob("burn", "已开始 FFmpeg 压制视频（生成 _修订版，不会覆盖原视频）");
 
   function cancelActiveJob() {
     const current = activeJob.value;
@@ -466,6 +475,8 @@ export function useWorkbench() {
     importCuesFromFile,
     save,
     startTranscribe,
+    startTranslate,
+    startBurn,
     cancelActiveJob,
     exportASS,
     undo,

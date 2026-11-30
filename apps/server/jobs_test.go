@@ -89,3 +89,33 @@ func TestResolveXXLModelArgs(t *testing.T) {
 		t.Fatalf("from direct model dir: got (%q, %q, %v)", dir2, name2, err)
 	}
 }
+
+func TestParseTranslationJSON(t *testing.T) {
+	batch := []translateItem{
+		{ID: "c1", Source: "お弁当？"},
+		{ID: "c2", Source: "席は……"},
+	}
+	raw := "```json\n{\"translations\":[{\"id\":\"c1\",\"target_text\":\"便当？\"},{\"id\":\"c2\",\"target_text\":\"座位的话……\"}]}\n```"
+	got, err := parseTranslationJSON(raw, batch)
+	if err != nil {
+		t.Fatalf("parseTranslationJSON failed: %v", err)
+	}
+	if got["c1"] != "便当？" || got["c2"] != "座位的话……" {
+		t.Fatalf("unexpected translations: %+v", got)
+	}
+}
+
+func TestNextRevisionOutputPathsAvoidsOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	v1, a1 := nextRevisionOutputPaths(dir, "clip")
+	if filepath.Base(v1) != "clip_修订版.mp4" || filepath.Base(a1) != "clip_修订版.ass" {
+		t.Fatalf("unexpected first revision paths: %s, %s", v1, a1)
+	}
+	if err := os.WriteFile(v1, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	v2, a2 := nextRevisionOutputPaths(dir, "clip")
+	if filepath.Base(v2) != "clip_修订版_02.mp4" || filepath.Base(a2) != "clip_修订版_02.ass" {
+		t.Fatalf("unexpected second revision paths: %s, %s", v2, a2)
+	}
+}

@@ -95,11 +95,11 @@ function handleFileChange(event: Event) {
           ref="upload"
           type="file"
           hidden
-          accept=".json,application/json"
+          accept=".json,.ass,application/json,text/plain"
           @change="handleFileChange"
         />
         <button class="btn ghost sm" type="button" @click="upload?.click()">
-          <UiIcon name="Upload" /> 导入 JSON
+          <UiIcon name="Upload" /> 导入 JSON / ASS
         </button>
         <button class="btn outline sm" type="button" @click="emit('add')">
           <UiIcon name="Plus" /> 添加
@@ -143,7 +143,7 @@ function handleFileChange(event: Event) {
       </button>
     </div>
     <div v-else class="cue-empty muted">
-      {{ cues.length ? "当前筛选条件下没有字幕。" : "添加字幕，或导入已有的 JSON。" }}
+      {{ cues.length ? "当前筛选条件下没有字幕。" : "添加字幕，或导入已有的 JSON / ASS。" }}
     </div>
   </section>
 </template>

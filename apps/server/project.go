@@ -42,9 +42,11 @@ type cue struct {
 type style struct {
 	TargetFont          string `json:"target_font"`
 	TargetSize          int    `json:"target_size"`
+	TargetWeight        int    `json:"target_weight"`
 	TargetColor         string `json:"target_color"`
 	SourceFont          string `json:"source_font"`
 	SourceSize          int    `json:"source_size"`
+	SourceWeight        int    `json:"source_weight"`
 	SourceColor         string `json:"source_color"`
 	Order               string `json:"order"`
 	BottomAnchor        int    `json:"bottom_anchor"`
@@ -74,16 +76,22 @@ type project struct {
 }
 
 type settings struct {
-	FFmpeg         string `json:"ffmpeg"`
-	FFprobe        string `json:"ffprobe"`
-	ASREngine      string `json:"asr_engine"`
-	ASRPython      string `json:"asr_python"`
-	ASRXXLPath     string `json:"asr_xxl_path"`
-	ASRModelDir    string `json:"asr_model_dir"`
-	ASRLanguage    string `json:"asr_language"`
-	ASRDevice      string `json:"asr_device"`
-	ASRComputeType string `json:"asr_compute_type"`
-	ASRDiarize     string `json:"asr_diarize"`
+	FFmpeg            string `json:"ffmpeg"`
+	FFprobe           string `json:"ffprobe"`
+	ASREngine         string `json:"asr_engine"`
+	ASRPython         string `json:"asr_python"`
+	ASRXXLPath        string `json:"asr_xxl_path"`
+	ASRModelDir       string `json:"asr_model_dir"`
+	ASRLanguage       string `json:"asr_language"`
+	ASRDevice         string `json:"asr_device"`
+	ASRComputeType    string `json:"asr_compute_type"`
+	ASRDiarize        string `json:"asr_diarize"`
+	TranslateBaseURL  string `json:"translate_base_url"`
+	TranslateModel    string `json:"translate_model"`
+	TranslateAPIKey   string `json:"translate_api_key,omitempty"`
+	TranslateKeySet   bool   `json:"translate_api_key_set,omitempty"`
+	TranslateGlossary string `json:"translate_glossary"`
+	ExportDir         string `json:"export_dir"`
 }
 
 type export struct {
@@ -127,9 +135,11 @@ func defaultStyle(videoHeight int) style {
 	s := style{
 		TargetFont:    "Microsoft YaHei",
 		TargetSize:    52,
+		TargetWeight:  600,
 		TargetColor:   "#FFFFFF",
 		SourceFont:    "Yu Gothic",
 		SourceSize:    38,
+		SourceWeight:  400,
 		SourceColor:   "#E5E7EB",
 		Order:         "zh-top",
 		BottomAnchor:  92,
@@ -159,6 +169,12 @@ func normalizeStyle(s *style) {
 	}
 	if s.Order == "" {
 		s.Order = "zh-top"
+	}
+	if s.TargetWeight == 0 {
+		s.TargetWeight = 600
+	}
+	if s.SourceWeight == 0 {
+		s.SourceWeight = 400
 	}
 	if s.SafeMarginPct == 0 {
 		s.SafeMarginPct = 5
@@ -421,6 +437,9 @@ func validateEdit(cues []cue, layout *style, speakers []speakerProfile) error {
 	}
 	if layout.Order != "zh-top" && layout.Order != "ja-top" {
 		return errors.New("双语字幕顺序无效")
+	}
+	if layout.TargetWeight < 100 || layout.TargetWeight > 900 || layout.SourceWeight < 100 || layout.SourceWeight > 900 {
+		return errors.New("字体粗细超出范围")
 	}
 	if layout.BoxOpacity < 0 || layout.BoxOpacity > 100 || layout.OutlineWidth < 0 || layout.OutlineWidth > 8 ||
 		layout.SafeMarginPct < 1 || layout.SafeMarginPct > 25 {

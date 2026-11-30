@@ -18,6 +18,7 @@ const emit = defineEmits<{
   openNew: [];
   openSettings: [];
   transcribe: [];
+  translate: [];
   undo: [];
   redo: [];
   save: [];
@@ -71,7 +72,15 @@ const emit = defineEmits<{
           :disabled="busy || hasActiveJob"
           @click="emit('transcribe')"
         >
-          <UiIcon name="AudioLines" /> {{ hasActiveJob ? "识别中…" : "提取并识别" }}
+          <UiIcon name="AudioLines" /> {{ hasActiveJob ? "任务运行中…" : "提取并识别" }}
+        </button>
+        <button
+          class="btn outline sm"
+          type="button"
+          :disabled="busy || hasActiveJob || !project.cues.length"
+          @click="emit('translate')"
+        >
+          自动翻译
         </button>
         <button
           class="btn ghost sm"

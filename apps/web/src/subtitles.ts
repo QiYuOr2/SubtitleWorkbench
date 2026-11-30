@@ -22,6 +22,13 @@ export const JA_FONT_OPTIONS = [
   { label: "游明朝 (Yu Mincho)", value: "Yu Mincho" },
 ] as const;
 
+export const FONT_WEIGHT_OPTIONS = [
+  { label: "常规 (400)", value: 400 },
+  { label: "中等 (500)", value: 500 },
+  { label: "半粗 (600)", value: 600 },
+  { label: "粗体 (700)", value: 700 },
+] as const;
+
 export const COLOR_SWATCHES = [
   "#FFFFFF",
   "#FEF08A",
@@ -35,9 +42,11 @@ export function normalizeStyle(style?: Partial<SubtitleStyle>): SubtitleStyle {
   return {
     target_font: style?.target_font || "Microsoft YaHei",
     target_size: style?.target_size ?? 52,
+    target_weight: style?.target_weight ?? 600,
     target_color: style?.target_color || "#FFFFFF",
     source_font: style?.source_font || "Yu Gothic",
     source_size: style?.source_size ?? 38,
+    source_weight: style?.source_weight ?? 400,
     source_color: style?.source_color || "#E5E7EB",
     order: style?.order === "ja-top" ? "ja-top" : "zh-top",
     bottom_anchor: style?.bottom_anchor ?? 92,
@@ -183,4 +192,54 @@ export function resolveSpeaker(
   const zh = found.zh_name.trim() || found.id;
   const ja = found.ja_name.trim() || zh;
   return { zhName: zh, jaName: ja, color: found.color || undefined };
+}
+
+function parseASSTime(value: string): number | null {
+  const match = /^(\d+):(\d{2}):(\d{2})\.(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  const sec = Number(match[3]);
+  const cs = Number(match[4]);
+  return ((h * 3600 + m * 60 + sec) * 100 + cs) * 10;
+}
+
+export function parseASSCues(text: string): Cue[] {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const cues: Cue[] = [];
+  for (const raw of lines) {
+    if (!raw.startsWith("Dialogue:")) continue;
+    const body = raw.slice("Dialogue:".length).trim();
+    const parts: string[] = [];
+    let start = 0;
+    for (let commas = 0; commas < 9; commas++) {
+      const idx = body.indexOf(",", start);
+      if (idx === -1) break;
+      parts.push(body.slice(start, idx));
+      start = idx + 1;
+    }
+    if (parts.length < 9) continue;
+    const rawText = body.slice(start);
+    const startMs = parseASSTime(parts[1]);
+    const endMs = parseASSTime(parts[2]);
+    if (startMs === null || endMs === null || endMs <= startMs) continue;
+    const speaker = parts[4].trim();
+    const segments = rawText
+      .split(/\\N/i)
+      .map((seg) => seg.replace(/\{[^}]*\}/g, "").trim())
+      .filter(Boolean);
+    if (!segments.length) continue;
+    const cue = emptyCue(startMs, endMs);
+    cue.speaker = speaker;
+    if (segments.length >= 2) {
+      cue.target_text = segments[0];
+      cue.source_text = segments.slice(1).join(" ");
+    } else {
+      cue.source_text = segments[0];
+    }
+    cues.push(cue);
+  }
+  if (!cues.length) throw new Error("ASS 文件中未找到可解析的 Dialogue 字幕事件");
+  if (cues.length > 10000) throw new Error("ASS 字幕超出 10,000 条上限");
+  return cues;
 }

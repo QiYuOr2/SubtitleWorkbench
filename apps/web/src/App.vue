@@ -117,6 +117,7 @@ onBeforeUnmount(() => {
       @open-new="openNewProject"
       @open-settings="toggleSettings"
       @transcribe="wb.startTranscribe"
+      @translate="wb.startTranslate"
       @undo="wb.undo"
       @redo="wb.redo"
       @save="wb.run(wb.save)"
@@ -245,7 +246,11 @@ onBeforeUnmount(() => {
               v-else
               :exports="wb.exports.value"
               :jobs="wb.jobs.value"
+              :has-video="!!wb.project.value.media.video_codec"
+              :has-cues="wb.project.value.cues.length > 0"
+              :has-active-job="!!wb.activeJob.value"
               @cancel-job="wb.cancelActiveJob"
+              @burn-video="wb.startBurn"
             />
           </div>
         </fieldset>

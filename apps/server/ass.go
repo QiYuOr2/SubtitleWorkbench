@@ -60,8 +60,12 @@ func compileASS(item project) string {
 	var ass strings.Builder
 	fmt.Fprintf(&ass, "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n", width, height)
 	ass.WriteString("[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-	fmt.Fprintf(&ass, "Style: Target,%s,%d,%s,&H00FFFFFF,&H00000000,%s,0,0,0,0,100,100,0,0,1,%d,0,2,%d,%d,0,1\n",
-		targetFont, item.Style.TargetSize, targetColor, backColor, item.Style.OutlineWidth, marginX, marginX)
+	targetBoldFlag := 0
+	if item.Style.TargetWeight >= 600 {
+		targetBoldFlag = -1
+	}
+	fmt.Fprintf(&ass, "Style: Target,%s,%d,%s,&H00FFFFFF,&H00000000,%s,%d,0,0,0,100,100,0,0,1,%d,0,2,%d,%d,0,1\n",
+		targetFont, item.Style.TargetSize, targetColor, backColor, targetBoldFlag, item.Style.OutlineWidth, marginX, marginX)
 	ass.WriteString("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 	speakerByKey := make(map[string]speakerProfile, len(item.Speakers))
 	for _, sp := range item.Speakers {
@@ -105,11 +109,11 @@ func compileASS(item project) string {
 		}
 		sourcePart := ""
 		if source != "" {
-			sourcePart = fmt.Sprintf(`{\fn%s\fs%d\c%s}%s`, sourceFont, item.Style.SourceSize, sourceColor, source)
+			sourcePart = fmt.Sprintf(`{\fn%s\fs%d\b%d\c%s}%s`, sourceFont, item.Style.SourceSize, item.Style.SourceWeight, sourceColor, source)
 		}
 		targetPart := target
 		if targetPart != "" && (item.Style.Order == "ja-top" || cueTargetColor != targetColor) {
-			targetPart = fmt.Sprintf(`{\fn%s\fs%d\c%s}%s`, targetFont, item.Style.TargetSize, cueTargetColor, target)
+			targetPart = fmt.Sprintf(`{\fn%s\fs%d\b%d\c%s}%s`, targetFont, item.Style.TargetSize, item.Style.TargetWeight, cueTargetColor, target)
 		}
 		var text string
 		switch {

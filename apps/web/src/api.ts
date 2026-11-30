@@ -27,9 +27,11 @@ export type BilingualOrder = "zh-top" | "ja-top";
 export interface SubtitleStyle {
   target_font: string;
   target_size: number;
+  target_weight: number;
   target_color: string;
   source_font: string;
   source_size: number;
+  source_weight: number;
   source_color: string;
   order: BilingualOrder;
   bottom_anchor: number;
@@ -81,6 +83,12 @@ export interface Settings {
   asr_device: string;
   asr_compute_type: string;
   asr_diarize: string;
+  translate_base_url: string;
+  translate_model: string;
+  translate_api_key?: string;
+  translate_api_key_set?: boolean;
+  translate_glossary: string;
+  export_dir: string;
 }
 
 export interface ToolStatus {
@@ -134,6 +142,25 @@ async function request<T>(path: string, method = "GET", data?: unknown): Promise
   return result as T;
 }
 
+
+async function requestBlob(path: string, data: unknown): Promise<Blob> {
+  const headers = new Headers();
+  session ??= (await request<{ token: string }>("/session")).token;
+  headers.set("X-Workbench-Session", session);
+  headers.set("Content-Type", "application/json");
+  const response = await fetch("/api" + path, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(data),
+  });
+  if (response.status === 403) session = undefined;
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => null);
+    throw new Error(errBody?.error ?? "无法生成验收帧");
+  }
+  return response.blob();
+}
+
 export const api = {
   projects: () => request<ProjectSummary[]>("/projects"),
   waveform: (id: string) => request<{ peaks: number[] }>(`/media/${id}/waveform`),
@@ -146,7 +173,7 @@ export const api = {
   export: ({ id, revision }: Project) =>
     request<Export>(`/projects/${id}/exports`, "POST", { revision }),
   jobs: (id: string) => request<Job[]>(`/projects/${id}/jobs`),
-  createJob: (id: string, kind: "transcribe") =>
+  createJob: (id: string, kind: "transcribe" | "translate" | "burn") =>
     request<Job>(`/projects/${id}/jobs`, "POST", { kind }),
   cancelJob: (jobId: string) => request<Job>(`/jobs/${jobId}/cancel`, "POST", {}),
   settings: () => request<Settings>("/settings"),
@@ -154,4 +181,6 @@ export const api = {
   checkTools: (settings: Settings) => request<ToolStatus[]>("/tools/check", "POST", settings),
   pickPath: (kind: "file" | "folder", preset?: "media" | "exe") =>
     request<{ path: string }>("/system/pick-path", "POST", { kind, preset }),
+  previewFrame: (id: string, time_ms: number) =>
+    requestBlob(`/projects/${id}/preview-frame`, { time_ms }),
 };

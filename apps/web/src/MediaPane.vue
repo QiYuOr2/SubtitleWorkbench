@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import type { Project } from "./api";
+import { api, type Project } from "./api";
 import { formatSubtitleText, resolveSpeaker, timecode } from "./subtitles";
 import UiIcon from "./UiIcon.vue";
 
@@ -20,6 +20,40 @@ const loopCue = ref(false);
 const speeds = [1, 0.75, 0.5] as const;
 const speedIndex = ref(0);
 const dragging = ref(false);
+const previewMode = ref<"fast" | "libass">("fast");
+const previewUrl = ref("");
+const previewLoading = ref(false);
+const previewError = ref("");
+
+function revokePreview() {
+  if (previewUrl.value) {
+    URL.revokeObjectURL(previewUrl.value);
+    previewUrl.value = "";
+  }
+}
+
+async function fetchLibassFrame() {
+  if (!hasVideo.value) return;
+  previewLoading.value = true;
+  previewError.value = "";
+  try {
+    const blob = await api.previewFrame(props.project.id, time.value);
+    revokePreview();
+    previewUrl.value = URL.createObjectURL(blob);
+  } catch (failure) {
+    previewError.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    previewLoading.value = false;
+  }
+}
+
+function setPreviewMode(mode: "fast" | "libass") {
+  previewMode.value = mode;
+  if (mode === "libass") {
+    player.value?.pause();
+    void fetchLibassFrame();
+  }
+}
 
 const hasVideo = computed(() => !!props.project.media.video_codec);
 const duration = computed(() => props.project.media.duration_ms);
@@ -63,6 +97,8 @@ const captionBoxStyle = computed(() => {
     "--source-font": `"${layout.source_font}", "Yu Gothic UI", sans-serif`,
     "--target-color": resolvedTargetColor,
     "--source-color": layout.source_color,
+    "--target-weight": String(layout.target_weight || 600),
+    "--source-weight": String(layout.source_weight || 400),
     "--caption-shadow": shadow,
   };
 });
@@ -114,7 +150,10 @@ function onPauseOrEnd() {
   updateTime();
 }
 
-onBeforeUnmount(stopRaf);
+onBeforeUnmount(() => {
+  stopRaf();
+  revokePreview();
+});
 
 function updateTime() {
   const ms = Math.round((player.value?.currentTime ?? 0) * 1000);
@@ -181,7 +220,36 @@ defineExpose({ seek });
 <template>
   <section class="media-panel" aria-labelledby="preview-heading">
     <div class="section-heading">
-      <h2 id="preview-heading" class="pane-title">媒体预览</h2>
+      <div class="actions">
+        <h2 id="preview-heading" class="pane-title">媒体预览</h2>
+        <div v-if="hasVideo" class="seg-tabs" role="group" aria-label="预览模式">
+          <button
+            type="button"
+            class="seg-tab"
+            :aria-pressed="previewMode === 'fast'"
+            @click="setPreviewMode('fast')"
+          >
+            快播预览
+          </button>
+          <button
+            type="button"
+            class="seg-tab"
+            :aria-pressed="previewMode === 'libass'"
+            @click="setPreviewMode('libass')"
+          >
+            FFmpeg 验收帧
+          </button>
+        </div>
+        <button
+          v-if="hasVideo && previewMode === 'libass'"
+          type="button"
+          class="btn outline sm"
+          :disabled="previewLoading"
+          @click="fetchLibassFrame"
+        >
+          {{ previewLoading ? "渲染中…" : "刷新当前帧" }}
+        </button>
+      </div>
       <span class="muted mono meta-text">
         {{
           hasVideo && project.media.width ? `${project.media.width} × ${project.media.height}` : ""
@@ -242,6 +310,7 @@ defineExpose({ seek });
       </div>
     </div>
 
+    <p v-if="previewError" class="message" role="alert"><UiIcon name="CircleAlert" />{{ previewError }}</p>
     <p v-if="failed" class="muted" role="status">浏览器无法播放此文件，字幕仍可编辑。</p>
 
     <div class="transport-bar">
@@ -326,6 +395,15 @@ defineExpose({ seek });
   width: 100%;
   container-type: inline-size;
 }
+.libass-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: 4;
+  background: #000;
+}
 video {
   position: absolute;
   inset: 0;
@@ -357,13 +435,13 @@ video {
   font-family: var(--target-font);
   font-size: var(--target-size);
   color: var(--target-color);
-  font-weight: 600;
+  font-weight: var(--target-weight);
 }
 .caption-source {
   font-family: var(--source-font);
   font-size: var(--source-size);
   color: var(--source-color);
-  font-weight: 400;
+  font-weight: var(--source-weight);
 }
 .audio-frame {
   width: 100%;

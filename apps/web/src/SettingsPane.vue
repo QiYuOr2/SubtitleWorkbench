@@ -46,7 +46,7 @@ onMounted(async () => {
 });
 
 async function browsePath(
-  field: "ffmpeg" | "ffprobe" | "asr_xxl_path" | "asr_python" | "asr_model_dir",
+  field: "ffmpeg" | "ffprobe" | "asr_xxl_path" | "asr_python" | "asr_model_dir" | "export_dir",
   kind: "file" | "folder",
   preset?: "media" | "exe",
 ) {
@@ -272,6 +272,78 @@ async function submit(action: "save" | "check") {
           <option value="pyannote_v3.1">开启 · pyannote_v3.1</option>
           <option value="reverb_v1">开启 · reverb_v1</option>
         </select>
+      </label>
+
+
+      <h2 class="section-gap">自动翻译（OpenAI 兼容接口）</h2>
+      <div class="field-grid">
+        <label>
+          <span class="label-inline">
+            接口地址 (Base URL)
+            <InfoTip text="支持本地模型服务（如 Ollama http://127.0.0.1:11434/v1）或远程 OpenAI 兼容 API；使用远程接口时会将台词原文发送至该地址" />
+          </span>
+          <input
+            v-model="settings.translate_base_url"
+            placeholder="例如 http://127.0.0.1:11434/v1"
+            :disabled="busy"
+          />
+        </label>
+        <label>
+          模型名称
+          <input
+            v-model="settings.translate_model"
+            placeholder="例如 qwen2.5:14b 或 gpt-4o-mini"
+            :disabled="busy"
+          />
+        </label>
+      </div>
+      <label>
+        <span class="label-inline">
+          API Key
+          <InfoTip text="仅保存在本机 SQLite，界面不回显明文；本地 Ollama 等无鉴权服务可留空" />
+        </span>
+        <input
+          v-model="settings.translate_api_key"
+          type="password"
+          autocomplete="off"
+          :placeholder="settings.translate_api_key_set ? '已保存密钥（留空保持不变）' : '本地模型可留空'"
+          :disabled="busy"
+        />
+      </label>
+      <label>
+        <span class="label-inline">
+          术语表
+          <InfoTip text="每行一条「原文=译文」（例如 アリス=有珠），翻译时自动注入提示词" />
+        </span>
+        <textarea
+          v-model="settings.translate_glossary"
+          rows="3"
+          placeholder="每行一条，例如：&#10;アリス=有珠&#10;青子=青子"
+          :disabled="busy"
+        />
+      </label>
+
+      <h2 class="section-gap">成品输出目录</h2>
+      <label>
+        <span class="label-inline">
+          压制视频输出目录
+          <InfoTip text="留空则保存到应用数据目录的 exports 文件夹；压制时自动以 _修订版 递增命名，绝不覆盖原视频" />
+        </span>
+        <div class="path-field">
+          <input
+            v-model="settings.export_dir"
+            placeholder="留空则使用默认项目导出目录"
+            :disabled="busy || picking === 'export_dir'"
+          />
+          <button
+            class="btn outline sm"
+            type="button"
+            :disabled="busy || !!picking"
+            @click="browsePath('export_dir', 'folder')"
+          >
+            {{ picking === "export_dir" ? "选择中…" : "浏览…" }}
+          </button>
+        </div>
       </label>
 
       <h2 class="section-gap">校对快捷键</h2>
