@@ -2,12 +2,21 @@
 import type { Cue, ReviewState } from "../api";
 import { reviews } from "../subtitles";
 import UiIcon from "../UiIcon.vue";
+import { formatShortcutLabel } from "../shortcuts";
 import InfoTip from "./InfoTip.vue";
 
-const props = defineProps<{ cue: Cue }>();
+const props = defineProps<{
+  cue: Cue;
+  hasPrev: boolean;
+  hasNext: boolean;
+  prevShortcut: string;
+  nextShortcut: string;
+}>();
 const emit = defineEmits<{
   update: [patch: Partial<Cue>];
   remove: [];
+  prev: [];
+  next: [];
 }>();
 
 const timing = [
@@ -64,6 +73,24 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
     <div class="section-heading">
       <h2 id="edit-heading" class="editor-title">编辑字幕</h2>
       <div class="actions">
+        <button
+          class="btn outline sm"
+          type="button"
+          :disabled="!hasPrev"
+          :title="`上一句 (${formatShortcutLabel(prevShortcut)})`"
+          @click="emit('prev')"
+        >
+          上一句
+        </button>
+        <button
+          class="btn outline sm"
+          type="button"
+          :disabled="!hasNext"
+          :title="`下一句 (${formatShortcutLabel(nextShortcut)})`"
+          @click="emit('next')"
+        >
+          下一句 <span class="muted mono kbd-hint">{{ formatShortcutLabel(nextShortcut) }}</span>
+        </button>
         <button
           class="btn outline sm"
           :class="{ active: cue.locked }"
@@ -132,6 +159,9 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
 }
 .editor-title {
   font-size: 14px;
+}
+.kbd-hint {
+  font-size: 11px;
 }
 .timing-grid {
   display: grid;

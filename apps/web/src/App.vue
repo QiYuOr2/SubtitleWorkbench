@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import CueEditor from "./components/CueEditor.vue";
 import CueList from "./components/CueList.vue";
 import ExportPane from "./components/ExportPane.vue";
@@ -8,6 +8,7 @@ import ProjectHeader from "./components/ProjectHeader.vue";
 import StylePane from "./components/StylePane.vue";
 import TimelineDock from "./components/TimelineDock.vue";
 import { useWorkbench } from "./composables/useWorkbench";
+import { eventToShortcut, loadShortcuts, type ShortcutConfig } from "./shortcuts";
 import MediaPane from "./MediaPane.vue";
 import SettingsPane from "./SettingsPane.vue";
 import UiIcon from "./UiIcon.vue";
@@ -15,6 +16,37 @@ import UiIcon from "./UiIcon.vue";
 const wb = useWorkbench();
 const mediaPane = ref<InstanceType<typeof MediaPane>>();
 const newDialog = ref<InstanceType<typeof NewProjectDialog>>();
+const shortcuts = ref<ShortcutConfig>(loadShortcuts());
+
+const selectedIndex = computed(() =>
+  wb.orderedCues.value.findIndex((item) => item.id === wb.selectedID.value),
+);
+const hasPrevCue = computed(() => selectedIndex.value > 0);
+const hasNextCue = computed(
+  () => selectedIndex.value >= 0 && selectedIndex.value < wb.orderedCues.value.length - 1,
+);
+
+function stepCue(delta: number) {
+  const list = wb.orderedCues.value;
+  if (!list.length) return;
+  const idx = selectedIndex.value;
+  const nextIdx = idx < 0 ? 0 : idx + delta;
+  if (nextIdx < 0 || nextIdx >= list.length) return;
+  selectCue(list[nextIdx].id);
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (wb.view.value !== "project" || !wb.project.value) return;
+  const combo = eventToShortcut(event);
+  if (!combo) return;
+  if (combo === shortcuts.value.nextCue) {
+    event.preventDefault();
+    stepCue(1);
+  } else if (combo === shortcuts.value.prevCue) {
+    event.preventDefault();
+    stepCue(-1);
+  }
+}
 
 function selectCue(id: string) {
   wb.selectedID.value = id;
@@ -51,6 +83,7 @@ async function handleCreateProject(name: string, mediaPath: string) {
 function toggleSettings() {
   wb.view.value = wb.view.value === "settings" ? "project" : "settings";
   if (wb.view.value === "settings") wb.currentTime.value = 0;
+  else shortcuts.value = loadShortcuts();
 }
 
 function warnBeforeClose(event: BeforeUnloadEvent) {
@@ -59,9 +92,13 @@ function warnBeforeClose(event: BeforeUnloadEvent) {
 
 onMounted(() => {
   window.addEventListener("beforeunload", warnBeforeClose);
+  window.addEventListener("keydown", handleKeydown);
   void wb.load();
 });
-onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose));
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", warnBeforeClose);
+  window.removeEventListener("keydown", handleKeydown);
+});
 </script>
 
 <template>
@@ -166,8 +203,14 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose
                 v-if="wb.selected.value"
                 :key="wb.selected.value.id"
                 :cue="wb.selected.value"
+                :has-prev="hasPrevCue"
+                :has-next="hasNextCue"
+                :prev-shortcut="shortcuts.prevCue"
+                :next-shortcut="shortcuts.nextCue"
                 @update="wb.updateCue(wb.selected.value.id, $event)"
                 @remove="wb.removeSelectedCue"
+                @prev="stepCue(-1)"
+                @next="stepCue(1)"
               />
             </template>
 

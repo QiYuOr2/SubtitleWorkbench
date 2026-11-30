@@ -2,6 +2,14 @@
 import { onMounted, ref } from "vue";
 import { api, type Settings, type ToolStatus } from "./api";
 import InfoTip from "./components/InfoTip.vue";
+import {
+  DEFAULT_SHORTCUTS,
+  eventToShortcut,
+  formatShortcutLabel,
+  loadShortcuts,
+  saveShortcuts,
+  type ShortcutConfig,
+} from "./shortcuts";
 import UiIcon from "./UiIcon.vue";
 
 const settings = ref<Settings>();
@@ -10,6 +18,24 @@ const busy = ref(false);
 const picking = ref<string>("");
 const error = ref("");
 const feedback = ref("");
+const shortcuts = ref<ShortcutConfig>(loadShortcuts());
+const recording = ref<"" | "prevCue" | "nextCue">("");
+
+function recordShortcut(field: "prevCue" | "nextCue", event: KeyboardEvent) {
+  event.preventDefault();
+  const combo = eventToShortcut(event);
+  if (!combo) return;
+  shortcuts.value = { ...shortcuts.value, [field]: combo };
+  saveShortcuts(shortcuts.value);
+  recording.value = "";
+  feedback.value = "快捷键已保存";
+}
+
+function resetShortcuts() {
+  shortcuts.value = { ...DEFAULT_SHORTCUTS };
+  saveShortcuts(shortcuts.value);
+  feedback.value = "已恢复默认快捷键";
+}
 
 onMounted(async () => {
   try {
@@ -231,6 +257,42 @@ async function submit(action: "save" | "check") {
             <option value="float32">float32</option>
           </select>
         </label>
+      </div>
+
+
+      <h2 class="section-gap">校对快捷键</h2>
+      <div class="field-grid">
+        <label>
+          <span class="label-inline">
+            上一句
+            <InfoTip text="点击右侧输入框后直接按下组合键即可修改，默认 Alt+↑" />
+          </span>
+          <input
+            class="mono"
+            readonly
+            :value="recording === 'prevCue' ? '请按下快捷键…' : formatShortcutLabel(shortcuts.prevCue)"
+            @focus="recording = 'prevCue'"
+            @blur="recording = ''"
+            @keydown="recordShortcut('prevCue', $event)"
+          />
+        </label>
+        <label>
+          <span class="label-inline">
+            下一句
+            <InfoTip text="点击右侧输入框后直接按下组合键即可修改，默认 Alt+↓（在译文框打字时也可直接按）" />
+          </span>
+          <input
+            class="mono"
+            readonly
+            :value="recording === 'nextCue' ? '请按下快捷键…' : formatShortcutLabel(shortcuts.nextCue)"
+            @focus="recording = 'nextCue'"
+            @blur="recording = ''"
+            @keydown="recordShortcut('nextCue', $event)"
+          />
+        </label>
+      </div>
+      <div>
+        <button class="btn ghost sm" type="button" @click="resetShortcuts">恢复默认快捷键</button>
       </div>
 
       <div class="actions">
