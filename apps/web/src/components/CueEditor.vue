@@ -163,11 +163,11 @@ function confirmAll() {
       </select>
     </label>
 
-    <div class="review-box">
+    <div class="review-section">
       <div class="review-head">
         <span class="review-title">审核确认</span>
         <button
-          class="btn ghost sm"
+          class="confirm-all-link"
           type="button"
           :disabled="
             cue.review.source === 'confirmed' &&
@@ -179,18 +179,8 @@ function confirmAll() {
           全部确认
         </button>
       </div>
-      <div class="review-switches">
-        <div v-for="field in reviewsByField" :key="field.key" class="review-switch-item">
-          <div class="review-item-meta">
-            <span>{{ field.label }}</span>
-            <span
-              v-if="cue.review[field.key] === 'stale'"
-              class="stale-badge"
-              title="原文已修改，请复核后重新确认"
-            >
-              可能过期
-            </span>
-          </div>
+      <div class="review-row">
+        <div v-for="field in reviewsByField" :key="field.key" class="review-item">
           <button
             type="button"
             role="switch"
@@ -201,6 +191,20 @@ function confirmAll() {
           >
             <span class="switch-thumb" />
           </button>
+          <span
+            class="review-label"
+            :class="{ 'is-confirmed': cue.review[field.key] === 'confirmed' }"
+            @click="toggleReview(field.key)"
+          >
+            {{ field.label }}
+          </span>
+          <span
+            v-if="cue.review[field.key] === 'stale'"
+            class="stale-dot"
+            title="原文已修改，译文可能过期"
+          >
+            过期
+          </span>
         </div>
       </div>
     </div>
@@ -224,13 +228,10 @@ function confirmAll() {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
-.review-box {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--subtle);
-  padding: 8px 12px 10px;
+.review-section {
   display: grid;
-  gap: 8px;
+  gap: 6px;
+  padding-top: 2px;
 }
 .review-head {
   display: flex;
@@ -240,47 +241,62 @@ function confirmAll() {
 }
 .review-title {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--muted);
 }
-.review-switches {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+.confirm-all-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
 }
-.review-switch-item {
+.confirm-all-link:hover:not(:disabled) {
+  background: var(--accent-subtle);
+}
+.confirm-all-link:disabled {
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: default;
+}
+.review-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: #fff;
+  flex-wrap: wrap;
+  gap: 18px;
+  min-height: 32px;
+}
+.review-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.review-label {
   font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
 }
-.review-item-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.review-label.is-confirmed {
+  color: var(--text);
+  font-weight: 500;
 }
-.stale-badge {
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--stale-bg);
+.stale-dot {
+  font-size: 11px;
   color: var(--stale-ink);
-  white-space: nowrap;
+  font-weight: 500;
 }
 .switch-btn {
   position: relative;
-  width: 34px;
-  height: 20px;
+  width: 30px;
+  height: 18px;
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: #d4d4d8;
+  background: #d5d5d8;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.15s ease;
@@ -292,22 +308,19 @@ function confirmAll() {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
   transition: transform 0.15s ease;
 }
 .switch-btn[aria-checked="true"] .switch-thumb {
-  transform: translateX(14px);
+  transform: translateX(12px);
 }
 @media (max-width: 640px) {
   .timing-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .review-switches {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>
