@@ -51,6 +51,7 @@ export function normalizeStyle(style?: Partial<SubtitleStyle>): SubtitleStyle {
     order: style?.order === "ja-top" ? "ja-top" : "zh-top",
     bottom_anchor: style?.bottom_anchor ?? 92,
     show_box: style?.show_box ?? true,
+    box_mode: style?.box_mode === "fit" ? "fit" : "full",
     box_opacity: style?.box_opacity ?? 68,
     outline_width: style?.outline_width ?? 2,
     safe_margin_pct: style?.safe_margin_pct ?? 5,

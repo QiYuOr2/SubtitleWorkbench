@@ -99,8 +99,22 @@ const captionBoxStyle = computed(() => {
       : layout.target_color;
   return {
     bottom: `${100 - layout.bottom_anchor}%`,
-    left: `${layout.safe_margin_pct}%`,
-    right: `${layout.safe_margin_pct}%`,
+    ...(layout.box_mode === "fit"
+      ? {
+          left: "50%",
+          right: "auto",
+          transform: "translateX(-50%)",
+          width: "fit-content",
+          maxWidth: `${100 - layout.safe_margin_pct * 2}%`,
+          padding: "5px 16px",
+        }
+      : {
+          left: `${layout.safe_margin_pct}%`,
+          right: `${layout.safe_margin_pct}%`,
+          transform: "none",
+          width: "auto",
+          padding: "5px 12px",
+        }),
     backgroundColor: layout.show_box ? `rgb(12 12 16 / ${(layout.box_opacity / 100).toFixed(2)})` : "transparent",
     "--target-size": `${(layout.target_size / width) * 100}cqw`,
     "--source-size": `${(layout.source_size / width) * 100}cqw`,

@@ -37,6 +37,7 @@ export interface SubtitleStyle {
   order: BilingualOrder;
   bottom_anchor: number;
   show_box: boolean;
+  box_mode: "full" | "fit";
   box_opacity: number;
   outline_width: number;
   safe_margin_pct: number;

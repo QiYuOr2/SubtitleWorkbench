@@ -52,6 +52,7 @@ type style struct {
 	Order               string `json:"order"`
 	BottomAnchor        int    `json:"bottom_anchor"`
 	ShowBox             bool   `json:"show_box"`
+	BoxMode             string `json:"box_mode"`
 	BoxOpacity          int    `json:"box_opacity"`
 	OutlineWidth        int    `json:"outline_width"`
 	SafeMarginPct       int    `json:"safe_margin_pct"`
@@ -72,6 +73,7 @@ type styleOverride struct {
 	Order               *string `json:"order,omitempty"`
 	BottomAnchor        *int    `json:"bottom_anchor,omitempty"`
 	ShowBox             *bool   `json:"show_box,omitempty"`
+	BoxMode             *string `json:"box_mode,omitempty"`
 	BoxOpacity          *int    `json:"box_opacity,omitempty"`
 	OutlineWidth        *int    `json:"outline_width,omitempty"`
 	SafeMarginPct       *int    `json:"safe_margin_pct,omitempty"`
@@ -118,6 +120,9 @@ func mergeStyle(base style, overrides ...*styleOverride) style {
 		}
 		if ov.ShowBox != nil {
 			result.ShowBox = *ov.ShowBox
+		}
+		if ov.BoxMode != nil && (*ov.BoxMode == "full" || *ov.BoxMode == "fit") {
+			result.BoxMode = *ov.BoxMode
 		}
 		if ov.BoxOpacity != nil {
 			result.BoxOpacity = *ov.BoxOpacity
@@ -230,6 +235,7 @@ func defaultStyle(videoHeight int) style {
 		Order:         "zh-top",
 		BottomAnchor:  92,
 		ShowBox:       true,
+		BoxMode:       "full",
 		BoxOpacity:    68,
 		OutlineWidth:  2,
 		SafeMarginPct: 5,
@@ -256,6 +262,9 @@ func normalizeStyle(s *style) {
 	}
 	if s.Order == "" {
 		s.Order = "zh-top"
+	}
+	if s.BoxMode != "fit" {
+		s.BoxMode = "full"
 	}
 	if s.TargetWeight == 0 {
 		s.TargetWeight = 600

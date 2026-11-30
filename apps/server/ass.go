@@ -143,7 +143,19 @@ func compileASS(item project) string {
 		textAnchor := anchor
 		if eff.ShowBox && eff.BoxOpacity > 0 {
 			cueBoxAlpha := opacityToASSAlpha(eff.BoxOpacity)
-			boxW := max(120, width-2*cueMarginX)
+			maxBoxW := max(120, width-2*cueMarginX)
+			boxW := maxBoxW
+			if eff.BoxMode == "fit" {
+				padX := max(28, max(eff.TargetSize, eff.SourceSize)*7/10)
+				maxLinePx := 0
+				if target != "" {
+					maxLinePx = max(maxLinePx, estimateMaxLineWidthPx(target, eff.TargetSize))
+				}
+				if source != "" {
+					maxLinePx = max(maxLinePx, estimateMaxLineWidthPx(source, eff.SourceSize))
+				}
+				boxW = min(maxBoxW, max(120, maxLinePx+2*padX))
+			}
 			padY := max(14, max(eff.TargetSize, eff.SourceSize)/3)
 			textH := 0
 			if target != "" {
