@@ -35,13 +35,23 @@ type cue struct {
 	Source       string `json:"source_text"`
 	Target       string `json:"target_text"`
 	Speaker      string `json:"speaker"`
+	Locked       bool   `json:"locked,omitempty"`
 	Review       review `json:"review"`
 }
 
 type style struct {
-	TargetSize   int `json:"target_size"`
-	SourceSize   int `json:"source_size"`
-	BottomAnchor int `json:"bottom_anchor"`
+	TargetFont          string `json:"target_font"`
+	TargetSize          int    `json:"target_size"`
+	TargetColor         string `json:"target_color"`
+	SourceFont          string `json:"source_font"`
+	SourceSize          int    `json:"source_size"`
+	SourceColor         string `json:"source_color"`
+	Order               string `json:"order"`
+	BottomAnchor        int    `json:"bottom_anchor"`
+	BoxOpacity          int    `json:"box_opacity"`
+	OutlineWidth        int    `json:"outline_width"`
+	SafeMarginPct       int    `json:"safe_margin_pct"`
+	StripTrailingPeriod bool   `json:"strip_trailing_period"`
 }
 
 type project struct {
@@ -65,6 +75,68 @@ type export struct {
 	Created  string `json:"created_at"`
 }
 
+func defaultStyle(videoHeight int) style {
+	s := style{
+		TargetFont:    "Microsoft YaHei",
+		TargetSize:    52,
+		TargetColor:   "#FFFFFF",
+		SourceFont:    "Yu Gothic",
+		SourceSize:    38,
+		SourceColor:   "#E5E7EB",
+		Order:         "zh-top",
+		BottomAnchor:  92,
+		BoxOpacity:    68,
+		OutlineWidth:  2,
+		SafeMarginPct: 5,
+	}
+	if videoHeight != 0 {
+		s.TargetSize = min(200, max(16, videoHeight*52/1080))
+		s.SourceSize = min(200, max(12, videoHeight*38/1080))
+	}
+	return s
+}
+
+func normalizeStyle(s *style) {
+	if strings.TrimSpace(s.TargetFont) == "" {
+		s.TargetFont = "Microsoft YaHei"
+	}
+	if strings.TrimSpace(s.TargetColor) == "" {
+		s.TargetColor = "#FFFFFF"
+	}
+	if strings.TrimSpace(s.SourceFont) == "" {
+		s.SourceFont = "Yu Gothic"
+	}
+	if strings.TrimSpace(s.SourceColor) == "" {
+		s.SourceColor = "#E5E7EB"
+	}
+	if s.Order == "" {
+		s.Order = "zh-top"
+	}
+	if s.SafeMarginPct == 0 {
+		s.SafeMarginPct = 5
+	}
+}
+
+func normalizeProject(item *project) {
+	if item.Cues == nil {
+		item.Cues = []cue{}
+	}
+	normalizeStyle(&item.Style)
+}
+
+func isHexColor(value string) bool {
+	if len(value) != 7 || value[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		c := value[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 type store struct{ db *sql.DB }
 
 func openStore(path string) (store, error) {
@@ -75,6 +147,8 @@ func openStore(path string) (store, error) {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
 		PRAGMA foreign_keys = ON;
+		PRAGMA journal_mode = WAL;
+		PRAGMA busy_timeout = 5000;
 		CREATE TABLE IF NOT EXISTS projects (
 			id TEXT PRIMARY KEY, name TEXT NOT NULL, media_path TEXT NOT NULL,
 			revision INTEGER NOT NULL, updated_at TEXT NOT NULL, document BLOB NOT NULL
@@ -122,10 +196,15 @@ func (s store) project(id string) (project, string, error) {
 	if err != nil {
 		return item, "", err
 	}
-	return item, path, json.Unmarshal(data, &item)
+	if err := json.Unmarshal(data, &item); err != nil {
+		return item, "", err
+	}
+	normalizeProject(&item)
+	return item, path, nil
 }
 
 func (s store) create(item project, path string) error {
+	normalizeProject(&item)
 	data, err := json.Marshal(item)
 	if err != nil {
 		return err
@@ -136,6 +215,7 @@ func (s store) create(item project, path string) error {
 }
 
 func (s store) update(item project) (bool, error) {
+	normalizeProject(&item)
 	data, err := json.Marshal(item)
 	if err != nil {
 		return false, err
@@ -172,6 +252,7 @@ func (s store) setSettings(value settings) error {
 }
 
 func (s store) saveExport(item project, output export) (bool, error) {
+	normalizeProject(&item)
 	data, err := json.Marshal(item)
 	if err != nil {
 		return false, err
@@ -211,13 +292,27 @@ func (s store) download(id string) (string, []byte, error) {
 	return name, data, err
 }
 
-func validateEdit(cues []cue, layout style) error {
+func validateEdit(cues []cue, layout *style) error {
 	if cues == nil || len(cues) > 10000 {
 		return errors.New("字幕须为数组，最多 10,000 条")
 	}
+	normalizeStyle(layout)
 	if layout.TargetSize < 16 || layout.TargetSize > 200 || layout.SourceSize < 12 ||
 		layout.SourceSize > 200 || layout.BottomAnchor < 50 || layout.BottomAnchor > 99 {
 		return errors.New("字幕字号或底部锚点超出范围")
+	}
+	if len(layout.TargetFont) > 120 || len(layout.SourceFont) > 120 {
+		return errors.New("字体名称过长")
+	}
+	if !isHexColor(layout.TargetColor) || !isHexColor(layout.SourceColor) {
+		return errors.New("字幕颜色须为 #RRGGBB 格式")
+	}
+	if layout.Order != "zh-top" && layout.Order != "ja-top" {
+		return errors.New("双语字幕顺序无效")
+	}
+	if layout.BoxOpacity < 0 || layout.BoxOpacity > 100 || layout.OutlineWidth < 0 || layout.OutlineWidth > 8 ||
+		layout.SafeMarginPct < 1 || layout.SafeMarginPct > 25 {
+		return errors.New("底框透明度、描边或安全边距超出范围")
 	}
 	seen := make(map[string]bool, len(cues))
 	for index, item := range cues {

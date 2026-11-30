@@ -1,0 +1,341 @@
+import { computed, ref } from "vue";
+import {
+  api,
+  type Cue,
+  type Export,
+  type Project,
+  type ProjectSummary,
+  type SubtitleStyle,
+} from "../api";
+import {
+  applyTimingContinuation,
+  emptyCue,
+  normalizeStyle,
+  parseCues,
+  type TimingMode,
+} from "../subtitles";
+
+interface Snapshot {
+  cues: Cue[];
+  style: SubtitleStyle;
+}
+
+const MAX_HISTORY = 30;
+
+function cloneSnapshot(project: Project): Snapshot {
+  return {
+    cues: project.cues.map((cue) => ({ ...cue, review: { ...cue.review } })),
+    style: { ...project.style },
+  };
+}
+
+export function useWorkbench() {
+  const projects = ref<ProjectSummary[]>([]);
+  const project = ref<Project>();
+  const exports = ref<Export[]>([]);
+  const selectedID = ref("");
+  const view = ref<"project" | "settings">("project");
+  const panel = ref<"cues" | "style" | "exports">("cues");
+  const timingMode = ref<TimingMode>("short");
+  const busy = ref(false);
+  const online = ref(false);
+  const dirty = ref(false);
+  const error = ref("");
+  const notice = ref("");
+  const createError = ref("");
+  const currentTime = ref(0);
+
+  const undoStack = ref<Snapshot[]>([]);
+  const redoStack = ref<Snapshot[]>([]);
+
+  const orderedCues = computed(() =>
+    (project.value?.cues ?? []).slice().sort((a, b) => a.display_start_ms - b.display_start_ms),
+  );
+  const selected = computed(() =>
+    project.value?.cues.find((cue) => cue.id === selectedID.value),
+  );
+  const canUndo = computed(() => undoStack.value.length > 0);
+  const canRedo = computed(() => redoStack.value.length > 0);
+
+  function recordHistory() {
+    if (!project.value) return;
+    undoStack.value.push(cloneSnapshot(project.value));
+    if (undoStack.value.length > MAX_HISTORY) undoStack.value.shift();
+    redoStack.value = [];
+    dirty.value = true;
+  }
+
+  function undo() {
+    if (!project.value || !undoStack.value.length) return;
+    redoStack.value.push(cloneSnapshot(project.value));
+    const prev = undoStack.value.pop()!;
+    project.value.cues = prev.cues;
+    project.value.style = prev.style;
+    dirty.value = true;
+  }
+
+  function redo() {
+    if (!project.value || !redoStack.value.length) return;
+    undoStack.value.push(cloneSnapshot(project.value));
+    const next = redoStack.value.pop()!;
+    project.value.cues = next.cues;
+    project.value.style = next.style;
+    dirty.value = true;
+  }
+
+  async function run(action: () => Promise<void>, dialog = false) {
+    if (busy.value) return;
+    busy.value = true;
+    error.value = "";
+    createError.value = "";
+    notice.value = "";
+    try {
+      await action();
+      online.value = true;
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : String(failure);
+      if (dialog) createError.value = message;
+      else error.value = message;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function applyProject(item: Project, records: Export[]) {
+    item.style = normalizeStyle(item.style);
+    project.value = item;
+    exports.value = records;
+    view.value = "project";
+    panel.value = "cues";
+    currentTime.value = 0;
+    dirty.value = false;
+    undoStack.value = [];
+    redoStack.value = [];
+    selectedID.value = item.cues[0]?.id ?? "";
+  }
+
+  function canSwitch() {
+    return !dirty.value || window.confirm("放弃当前项目未保存的修改？");
+  }
+
+  async function load() {
+    await run(async () => {
+      projects.value = await api.projects();
+      const latest = projects.value[0];
+      if (latest) applyProject(await api.project(latest.id), await api.exports(latest.id));
+    });
+  }
+
+  function selectProject(id: string) {
+    if (project.value?.id === id) {
+      view.value = "project";
+      return;
+    }
+    if (!canSwitch()) return;
+    void run(async () => {
+      applyProject(await api.project(id), await api.exports(id));
+    });
+  }
+
+  async function createProject(name: string, mediaPath: string): Promise<boolean> {
+    if (!canSwitch()) return false;
+    let created = false;
+    await run(async () => {
+      const item = await api.create(name, mediaPath);
+      projects.value.unshift({ id: item.id, name: item.name, revision: item.revision });
+      applyProject(item, []);
+      created = true;
+    }, true);
+    return created;
+  }
+
+  function updateCue(id: string, patch: Partial<Cue>) {
+    if (!project.value) return;
+    const index = project.value.cues.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    recordHistory();
+    const current = project.value.cues[index];
+    const next: Cue = {
+      ...current,
+      ...patch,
+      review: patch.review ? { ...current.review, ...patch.review } : { ...current.review },
+    };
+    project.value.cues[index] = next;
+  }
+
+  function updateStyle(patch: Partial<SubtitleStyle>, trackHistory = true) {
+    if (!project.value) return;
+    if (trackHistory) recordHistory();
+    else dirty.value = true;
+    project.value.style = { ...project.value.style, ...patch };
+  }
+
+  function addCue(): Cue | undefined {
+    if (!project.value) return undefined;
+    recordHistory();
+    const duration = project.value.media.duration_ms;
+    const start = Math.min(currentTime.value, Math.max(0, duration - 10));
+    const cue = emptyCue(start, Math.min(start + 2000, duration));
+    project.value.cues.push(cue);
+    selectedID.value = cue.id;
+    return cue;
+  }
+
+  function removeSelectedCue() {
+    if (!project.value || !selectedID.value) return;
+    recordHistory();
+    project.value.cues = project.value.cues.filter((cue) => cue.id !== selectedID.value);
+    selectedID.value = orderedCues.value[0]?.id ?? "";
+  }
+
+  function splitSelectedCue() {
+    if (!project.value || !selected.value) return;
+    const current = selected.value;
+    const splitAt =
+      currentTime.value > current.display_start_ms + 50 &&
+      currentTime.value < current.display_end_ms - 50
+        ? currentTime.value
+        : Math.round((current.display_start_ms + current.display_end_ms) / 2);
+    if (splitAt <= current.display_start_ms || splitAt >= current.display_end_ms) return;
+    recordHistory();
+    const oldDisplayEnd = current.display_end_ms;
+    const oldSpeechEnd = Math.max(current.speech_end_ms, splitAt + 1);
+    const second: Cue = {
+      id: crypto.randomUUID(),
+      speech_start_ms: splitAt,
+      speech_end_ms: oldSpeechEnd,
+      display_start_ms: splitAt,
+      display_end_ms: oldDisplayEnd,
+      source_text: current.source_text,
+      target_text: current.target_text,
+      speaker: current.speaker,
+      locked: false,
+      review: { source: "pending", translation: "pending", speaker: "pending" },
+    };
+    const index = project.value.cues.findIndex((item) => item.id === current.id);
+    project.value.cues[index] = {
+      ...current,
+      display_end_ms: splitAt,
+      speech_end_ms: Math.min(current.speech_end_ms, splitAt),
+      review: { ...current.review },
+    };
+    project.value.cues.push(second);
+    selectedID.value = second.id;
+    notice.value = "已在当前时间点拆分为两条字幕";
+  }
+
+  function mergeWithNextCue() {
+    if (!project.value || !selectedID.value) return;
+    const list = orderedCues.value;
+    const index = list.findIndex((item) => item.id === selectedID.value);
+    if (index < 0 || index >= list.length - 1) return;
+    const current = list[index];
+    const next = list[index + 1];
+    recordHistory();
+    const merged: Cue = {
+      ...current,
+      speech_end_ms: Math.max(current.speech_end_ms, next.speech_end_ms),
+      display_end_ms: Math.max(current.display_end_ms, next.display_end_ms),
+      source_text: [current.source_text, next.source_text].filter(Boolean).join(" "),
+      target_text: [current.target_text, next.target_text].filter(Boolean).join(" "),
+      review: { source: "pending", translation: "pending", speaker: current.review.speaker },
+    };
+    project.value.cues = project.value.cues
+      .filter((item) => item.id !== next.id)
+      .map((item) => (item.id === current.id ? merged : item));
+    notice.value = "已与下一条字幕合并";
+  }
+
+  function setTimingMode(mode: TimingMode) {
+    if (!project.value) return;
+    recordHistory();
+    timingMode.value = mode;
+    project.value.cues = applyTimingContinuation(project.value.cues, mode);
+    notice.value =
+      mode === "raw"
+        ? "已切换为原始区间（已锁定字幕保持不变）"
+        : mode === "short"
+          ? "已应用短间隔接续（≤300ms）"
+          : "已应用全部连续模式";
+  }
+
+  async function importCuesFromFile(file: File) {
+    if (!project.value) return;
+    const activeID = project.value.id;
+    await run(async () => {
+      if (file.size > 8 * 1024 * 1024) throw new Error("字幕文件须小于 8 MB");
+      const cues = parseCues(await file.text());
+      if (project.value?.id !== activeID) return;
+      if (project.value.cues.length + cues.length > 10000) {
+        throw new Error("项目最多保存 10,000 条字幕");
+      }
+      const ids = new Set(project.value.cues.map((cue) => cue.id));
+      for (const cue of cues) {
+        if (!cue.id.trim() || ids.has(cue.id)) throw new Error("字幕 ID 为空或与其他字幕重复");
+        ids.add(cue.id);
+      }
+      recordHistory();
+      project.value.cues.push(...cues);
+      selectedID.value = cues[0].id;
+      notice.value = `已导入 ${cues.length} 条字幕，请保存`;
+    });
+  }
+
+  async function save() {
+    if (!project.value || !dirty.value) return;
+    const saved = await api.save(project.value);
+    saved.style = normalizeStyle(saved.style);
+    project.value = saved;
+    const summary = projects.value.find((p) => p.id === saved.id);
+    if (summary) summary.revision = saved.revision;
+    dirty.value = false;
+  }
+
+  function exportASS() {
+    void run(async () => {
+      await save();
+      if (!project.value) return;
+      const record = await api.export(project.value);
+      exports.value.unshift(record);
+      panel.value = "exports";
+      notice.value = "ASS 已生成";
+    });
+  }
+
+  return {
+    projects,
+    project,
+    exports,
+    selectedID,
+    selected,
+    orderedCues,
+    view,
+    panel,
+    timingMode,
+    busy,
+    online,
+    dirty,
+    error,
+    notice,
+    createError,
+    currentTime,
+    canUndo,
+    canRedo,
+    run,
+    load,
+    selectProject,
+    createProject,
+    updateCue,
+    updateStyle,
+    addCue,
+    removeSelectedCue,
+    splitSelectedCue,
+    mergeWithNextCue,
+    setTimingMode,
+    importCuesFromFile,
+    save,
+    exportASS,
+    undo,
+    redo,
+  };
+}

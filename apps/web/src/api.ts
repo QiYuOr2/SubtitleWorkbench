@@ -18,13 +18,25 @@ export interface Cue {
   source_text: string;
   target_text: string;
   speaker: string;
+  locked?: boolean;
   review: { source: ReviewState; translation: ReviewState; speaker: ReviewState };
 }
 
+export type BilingualOrder = "zh-top" | "ja-top";
+
 export interface SubtitleStyle {
+  target_font: string;
   target_size: number;
+  target_color: string;
+  source_font: string;
   source_size: number;
+  source_color: string;
+  order: BilingualOrder;
   bottom_anchor: number;
+  box_opacity: number;
+  outline_width: number;
+  safe_margin_pct: number;
+  strip_trailing_period: boolean;
 }
 
 export interface ProjectSummary {

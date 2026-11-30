@@ -161,11 +161,7 @@ func (a api) create(w http.ResponseWriter, r *http.Request) {
 			name = info.Name
 		}
 	}
-	item := project{ID: randomID(), Name: name, Media: info, Revision: 1, Cues: []cue{}, Style: style{TargetSize: 52, SourceSize: 38, BottomAnchor: 92}}
-	if info.Height != 0 {
-		item.Style.TargetSize = min(200, max(16, info.Height*52/1080))
-		item.Style.SourceSize = min(200, max(12, info.Height*38/1080))
-	}
+	item := project{ID: randomID(), Name: name, Media: info, Revision: 1, Cues: []cue{}, Style: defaultStyle(info.Height)}
 	if err := a.store.create(item, path); err != nil {
 		internal(w, err)
 		return
@@ -195,7 +191,7 @@ func (a api) edit(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &input) {
 		return
 	}
-	if err := validateEdit(input.Cues, input.Style); err != nil {
+	if err := validateEdit(input.Cues, &input.Style); err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -285,7 +281,7 @@ func (a api) createExport(w http.ResponseWriter, r *http.Request) {
 	hasEvent := false
 	for _, cue := range item.Cues {
 		if strings.TrimSpace(cue.Source+cue.Target) != "" {
-			if (cue.DisplayStart+5)/10 >= (cue.DisplayEnd+5)/10 {
+			if quantizeCentiseconds(cue.DisplayStart) >= quantizeCentiseconds(cue.DisplayEnd) {
 				fail(w, http.StatusUnprocessableEntity, "存在量化到厘秒后长度为零的字幕，请延长显示区间")
 				return
 			}

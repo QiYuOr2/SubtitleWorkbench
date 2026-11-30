@@ -1,18 +1,31 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { Project } from "./api";
-import { timecode } from "./subtitles";
+import { formatSubtitleText, timecode } from "./subtitles";
 import UiIcon from "./UiIcon.vue";
 
 const props = defineProps<{ project: Project; selectedID: string }>();
-const emit = defineEmits<{ select: [id: string]; time: [milliseconds: number] }>();
+const emit = defineEmits<{
+  time: [milliseconds: number];
+  updateAnchor: [anchor: number];
+}>();
+
 const player = ref<HTMLMediaElement>();
+const videoFrame = ref<HTMLDivElement>();
 const time = ref(0);
 const failed = ref(false);
 const playing = ref(false);
 const muted = ref(false);
+const loopCue = ref(false);
+const speeds = [1, 0.75, 0.5] as const;
+const speedIndex = ref(0);
+const dragging = ref(false);
+
 const hasVideo = computed(() => !!props.project.media.video_codec);
 const duration = computed(() => props.project.media.duration_ms);
+const selectedCue = computed(() =>
+  props.project.cues.find((cue) => cue.id === props.selectedID),
+);
 const active = computed(() =>
   props.project.cues.find(
     (cue) => cue.display_start_ms <= time.value && time.value < cue.display_end_ms,
@@ -21,20 +34,54 @@ const active = computed(() =>
 const videoStyle = computed(() => {
   const { width, height } = props.project.media;
   const ratio = width && height ? width / height : 16 / 9;
-  return { aspectRatio: ratio, maxWidth: `${Math.round(420 * ratio)}px` };
+  return { aspectRatio: ratio, maxWidth: `${Math.round(460 * ratio)}px` };
 });
-const captionStyle = computed(() => {
+
+const captionBoxStyle = computed(() => {
   const layout = props.project.style;
   const width = props.project.media.width || 1920;
+  const shadow =
+    layout.outline_width > 0
+      ? `0 1px ${layout.outline_width + 2}px #000, 0 0 ${layout.outline_width + 1}px #000`
+      : "none";
   return {
     bottom: `${100 - layout.bottom_anchor}%`,
+    left: `${layout.safe_margin_pct}%`,
+    right: `${layout.safe_margin_pct}%`,
+    backgroundColor: `rgb(12 12 16 / ${(layout.box_opacity / 100).toFixed(2)})`,
     "--target-size": `${(layout.target_size / width) * 100}cqw`,
     "--source-size": `${(layout.source_size / width) * 100}cqw`,
+    "--target-font": `"${layout.target_font}", "Microsoft YaHei UI", sans-serif`,
+    "--source-font": `"${layout.source_font}", "Yu Gothic UI", sans-serif`,
+    "--target-color": layout.target_color,
+    "--source-color": layout.source_color,
+    "--caption-shadow": shadow,
   };
 });
 
+const activeTargetText = computed(() =>
+  active.value
+    ? formatSubtitleText(active.value.target_text, props.project.style.strip_trailing_period)
+    : "",
+);
+const activeSourceText = computed(() =>
+  active.value
+    ? formatSubtitleText(active.value.source_text, props.project.style.strip_trailing_period)
+    : "",
+);
+
 function updateTime() {
-  time.value = Math.round((player.value?.currentTime ?? 0) * 1000);
+  const ms = Math.round((player.value?.currentTime ?? 0) * 1000);
+  if (
+    loopCue.value &&
+    selectedCue.value &&
+    playing.value &&
+    ms >= selectedCue.value.display_end_ms
+  ) {
+    seek(selectedCue.value.display_start_ms);
+    return;
+  }
+  time.value = ms;
   emit("time", time.value);
 }
 
@@ -43,6 +90,7 @@ async function togglePlayback() {
   if (!media) return;
   if (media.paused) {
     try {
+      media.playbackRate = speeds[speedIndex.value];
       await media.play();
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) failed.value = true;
@@ -52,6 +100,11 @@ async function togglePlayback() {
   }
 }
 
+function cycleSpeed() {
+  speedIndex.value = (speedIndex.value + 1) % speeds.length;
+  if (player.value) player.value.playbackRate = speeds[speedIndex.value];
+}
+
 function seek(milliseconds: number) {
   const ms = Math.max(0, Math.min(milliseconds, duration.value));
   if (player.value && !failed.value) player.value.currentTime = ms / 1000;
@@ -59,26 +112,39 @@ function seek(milliseconds: number) {
   emit("time", ms);
 }
 
-defineExpose({ seek });
-
-function percent(ms: number) {
-  return `${(Math.max(0, Math.min(ms, duration.value)) / duration.value) * 100}%`;
+function onAnchorPointerDown(event: PointerEvent) {
+  dragging.value = true;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 }
+
+function onAnchorPointerMove(event: PointerEvent) {
+  if (!dragging.value || !videoFrame.value) return;
+  const rect = videoFrame.value.getBoundingClientRect();
+  const pct = Math.round(((event.clientY - rect.top) / rect.height) * 100);
+  emit("updateAnchor", Math.max(50, Math.min(99, pct)));
+}
+
+function onAnchorPointerUp() {
+  dragging.value = false;
+}
+
+defineExpose({ seek });
 </script>
 
 <template>
   <section class="media-panel" aria-labelledby="preview-heading">
     <div class="section-heading">
-      <h2 id="preview-heading">媒体预览</h2>
-      <span class="muted mono"
-        >{{
+      <h2 id="preview-heading" class="pane-title">媒体预览</h2>
+      <span class="muted mono meta-text">
+        {{
           hasVideo && project.media.width ? `${project.media.width} × ${project.media.height}` : ""
-        }}<template v-if="hasVideo && project.media.width"> · </template
-        >{{ timecode(duration, false) }}</span
-      >
+        }}<template v-if="hasVideo && project.media.width"> · </template>
+        锚点 {{ project.style.bottom_anchor }}% · {{ timecode(duration, false) }}
+      </span>
     </div>
+
     <div class="player-stage">
-      <div v-if="hasVideo" class="video-frame" :style="videoStyle">
+      <div v-if="hasVideo" ref="videoFrame" class="video-frame" :style="videoStyle">
         <video
           ref="player"
           playsinline
@@ -94,13 +160,24 @@ function percent(ms: number) {
         <div
           v-if="active && !failed"
           class="caption-preview"
-          :style="captionStyle"
-          aria-hidden="true"
+          :class="{ 'is-dragging': dragging, 'is-ja-top': project.style.order === 'ja-top' }"
+          :style="captionBoxStyle"
+          title="上下拖动可调整字幕底部锚点"
+          @pointerdown="onAnchorPointerDown"
+          @pointermove="onAnchorPointerMove"
+          @pointerup="onAnchorPointerUp"
         >
-          <span v-if="active.target_text">{{ active.target_text }}</span>
-          <span v-if="active.source_text" class="caption-source">{{ active.source_text }}</span>
+          <template v-if="project.style.order === 'ja-top'">
+            <span v-if="activeSourceText" class="caption-source">{{ activeSourceText }}</span>
+            <span v-if="activeTargetText" class="caption-target">{{ activeTargetText }}</span>
+          </template>
+          <template v-else>
+            <span v-if="activeTargetText" class="caption-target">{{ activeTargetText }}</span>
+            <span v-if="activeSourceText" class="caption-source">{{ activeSourceText }}</span>
+          </template>
         </div>
       </div>
+
       <div v-else class="audio-frame">
         <UiIcon name="AudioLines" />
         <span>{{ project.media.name }}</span>
@@ -114,62 +191,157 @@ function percent(ms: number) {
         />
       </div>
     </div>
+
     <p v-if="failed" class="muted" role="status">浏览器无法播放此文件，字幕仍可编辑。</p>
-    <div class="timeline">
-      <div class="timeline-labels mono">
-        <div class="actions">
-          <template v-if="hasVideo">
-            <button
-              class="btn ghost icon-button"
-              type="button"
-              :disabled="failed"
-              :aria-label="playing ? '暂停' : '播放'"
-              :title="playing ? '暂停' : '播放'"
-              @click="togglePlayback"
-            >
-              <UiIcon :name="playing ? 'Pause' : 'Play'" />
-            </button>
-            <button
-              v-if="project.media.audio_codec"
-              class="btn ghost icon-button"
-              type="button"
-              :disabled="failed"
-              :aria-label="muted ? '取消静音' : '静音'"
-              :title="muted ? '取消静音' : '静音'"
-              @click="muted = !muted"
-            >
-              <UiIcon :name="muted ? 'VolumeX' : 'Volume2'" />
-            </button>
-          </template>
-          <span>{{ timecode(time) }}</span>
-        </div>
-        <span>{{ timecode(duration) }}</span>
+
+    <div class="transport-bar">
+      <div class="actions">
+        <template v-if="hasVideo">
+          <button
+            class="btn outline sm icon-button"
+            type="button"
+            :disabled="failed"
+            :aria-label="playing ? '暂停' : '播放'"
+            :title="playing ? '暂停' : '播放'"
+            @click="togglePlayback"
+          >
+            <UiIcon :name="playing ? 'Pause' : 'Play'" />
+          </button>
+          <button
+            v-if="project.media.audio_codec"
+            class="btn ghost sm icon-button"
+            type="button"
+            :disabled="failed"
+            :aria-label="muted ? '取消静音' : '静音'"
+            :title="muted ? '取消静音' : '静音'"
+            @click="muted = !muted"
+          >
+            <UiIcon :name="muted ? 'VolumeX' : 'Volume2'" />
+          </button>
+          <button
+            class="btn outline sm"
+            :class="{ active: loopCue }"
+            type="button"
+            :disabled="!selectedCue"
+            @click="loopCue = !loopCue"
+          >
+            循环当前句
+          </button>
+          <button
+            class="btn outline sm mono"
+            type="button"
+            :disabled="failed"
+            @click="cycleSpeed"
+          >
+            {{ speeds[speedIndex].toFixed(2).replace(/\.00$/, ".0") }}×
+          </button>
+        </template>
       </div>
-      <input
-        type="range"
-        aria-label="播放位置"
-        min="0"
-        :max="duration"
-        step="1"
-        :value="time"
-        @input="seek(Number(($event.target as HTMLInputElement).value))"
-      />
-      <div class="cue-track" aria-label="字幕显示区间">
-        <button
-          v-for="cue in project.cues"
-          v-show="cue.display_start_ms < duration"
-          :key="cue.id"
-          type="button"
-          :class="{ 'track-selected': cue.id === selectedID }"
-          :style="{
-            left: percent(cue.display_start_ms),
-            right: percent(duration - cue.display_end_ms),
-          }"
-          :title="cue.target_text || cue.source_text || timecode(cue.display_start_ms)"
-          :aria-label="`跳转至 ${timecode(cue.display_start_ms)}`"
-          @click="emit('select', cue.id)"
-        />
-      </div>
+      <span class="mono muted meta-text">
+        <strong style="color: var(--text)">{{ timecode(time) }}</strong> / {{ timecode(duration) }}
+      </span>
     </div>
   </section>
 </template>
+
+<style scoped>
+.media-panel {
+  padding: 12px 16px;
+  background: var(--subtle);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+.pane-title {
+  font-size: 14px;
+}
+.meta-text {
+  font-size: 12px;
+}
+.player-stage {
+  flex: 1;
+  min-height: 220px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #141416;
+  padding: 10px;
+}
+.video-frame {
+  position: relative;
+  width: 100%;
+  container-type: inline-size;
+}
+video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.caption-preview {
+  position: absolute;
+  text-align: center;
+  border-radius: 6px;
+  padding: 4px 10px;
+  border: 1px dashed rgb(255 255 255 / 0.24);
+  cursor: ns-resize;
+  user-select: none;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-shadow: var(--caption-shadow);
+}
+.caption-preview:hover,
+.caption-preview.is-dragging {
+  border-color: #9ea3ff;
+}
+.caption-preview span {
+  display: block;
+  line-height: 1.2;
+}
+.caption-target {
+  font-family: var(--target-font);
+  font-size: var(--target-size);
+  color: var(--target-color);
+  font-weight: 600;
+}
+.caption-source {
+  font-family: var(--source-font);
+  font-size: var(--source-size);
+  color: var(--source-color);
+  font-weight: 400;
+}
+.audio-frame {
+  width: 100%;
+  height: 200px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+  color: #fff;
+  padding: 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+audio {
+  width: min(100%, 360px);
+}
+.transport-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 960px) {
+  .media-panel {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+</style>

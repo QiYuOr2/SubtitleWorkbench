@@ -1,4 +1,4 @@
-import type { Cue, ReviewState } from "./api";
+import type { Cue, ReviewState, SubtitleStyle } from "./api";
 
 export const reviews: Record<ReviewState, string> = {
   pending: "待复核",
@@ -6,11 +6,59 @@ export const reviews: Record<ReviewState, string> = {
   stale: "可能过期",
 };
 
+export type TimingMode = "raw" | "short" | "continuous";
+
+export const ZH_FONT_OPTIONS = [
+  { label: "微软雅黑 (Microsoft YaHei)", value: "Microsoft YaHei" },
+  { label: "思源黑体 (Noto Sans SC)", value: "Noto Sans SC" },
+  { label: "苹方 (PingFang SC)", value: "PingFang SC" },
+  { label: "宋体 (SimSun)", value: "SimSun" },
+] as const;
+
+export const JA_FONT_OPTIONS = [
+  { label: "游ゴシック (Yu Gothic)", value: "Yu Gothic" },
+  { label: "源ノ角ゴシック (Noto Sans JP)", value: "Noto Sans JP" },
+  { label: "メイリオ (Meiryo)", value: "Meiryo" },
+  { label: "游明朝 (Yu Mincho)", value: "Yu Mincho" },
+] as const;
+
+export const COLOR_SWATCHES = [
+  "#FFFFFF",
+  "#FEF08A",
+  "#BAE6FD",
+  "#FECDD3",
+  "#D9F99D",
+  "#E5E7EB",
+] as const;
+
+export function normalizeStyle(style?: Partial<SubtitleStyle>): SubtitleStyle {
+  return {
+    target_font: style?.target_font || "Microsoft YaHei",
+    target_size: style?.target_size ?? 52,
+    target_color: style?.target_color || "#FFFFFF",
+    source_font: style?.source_font || "Yu Gothic",
+    source_size: style?.source_size ?? 38,
+    source_color: style?.source_color || "#E5E7EB",
+    order: style?.order === "ja-top" ? "ja-top" : "zh-top",
+    bottom_anchor: style?.bottom_anchor ?? 92,
+    box_opacity: style?.box_opacity ?? 68,
+    outline_width: style?.outline_width ?? 2,
+    safe_margin_pct: style?.safe_margin_pct ?? 5,
+    strip_trailing_period: Boolean(style?.strip_trailing_period),
+  };
+}
+
+export function formatSubtitleText(text: string, stripTrailingPeriod: boolean): string {
+  const trimmed = text.trim();
+  return stripTrailingPeriod ? trimmed.replace(/。$/, "") : trimmed;
+}
+
 export function timecode(milliseconds: number, precision = true) {
-  const total = Math.floor(milliseconds / 1000);
+  const safe = Math.max(0, Math.round(milliseconds));
+  const total = Math.floor(safe / 1000);
   const pad = (number: number) => String(number).padStart(2, "0");
   const base = `${pad(Math.floor(total / 3600))}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
-  return precision ? `${base}.${String(milliseconds % 1000).padStart(3, "0")}` : base;
+  return precision ? `${base}.${String(safe % 1000).padStart(3, "0")}` : base;
 }
 
 export function emptyCue(start: number, end: number): Cue {
@@ -23,8 +71,40 @@ export function emptyCue(start: number, end: number): Cue {
     source_text: "",
     target_text: "",
     speaker: "",
+    locked: false,
     review: { source: "pending", translation: "pending", speaker: "pending" },
   };
+}
+
+export function applyTimingContinuation(cues: Cue[], mode: TimingMode, maxGapMs = 300): Cue[] {
+  const sorted = cues
+    .map((cue) => ({ ...cue, review: { ...cue.review } }))
+    .sort((a, b) => a.speech_start_ms - b.speech_start_ms);
+
+  for (const cue of sorted) {
+    if (cue.locked) continue;
+    cue.display_start_ms = cue.speech_start_ms;
+    cue.display_end_ms = cue.speech_end_ms;
+  }
+
+  if (mode === "raw") return sorted;
+
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const current = sorted[i];
+    const next = sorted[i + 1];
+    const gap = next.speech_start_ms - current.speech_end_ms;
+    if (gap <= 0) continue;
+    if (mode === "short" && gap > maxGapMs) continue;
+    const midpoint = Math.round((current.speech_end_ms + next.speech_start_ms) / 2);
+    if (!current.locked && midpoint > current.display_start_ms) {
+      current.display_end_ms = midpoint;
+    }
+    if (!next.locked && midpoint < next.display_end_ms) {
+      next.display_start_ms = midpoint;
+    }
+  }
+
+  return sorted;
 }
 
 export function parseCues(text: string): Cue[] {
@@ -55,6 +135,7 @@ export function parseCues(text: string): Cue[] {
     if (typeof item.id === "string") cue.id = item.id;
     cue.display_start_ms = displayStart;
     cue.display_end_ms = displayEnd;
+    if (typeof item.locked === "boolean") cue.locked = item.locked;
     for (const key of ["source_text", "target_text", "speaker"] as const) {
       const value = item[key];
       if (value === undefined) continue;

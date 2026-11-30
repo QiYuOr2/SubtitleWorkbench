@@ -78,3 +78,46 @@ func TestExportKeepsSavedRevision(t *testing.T) {
 		t.Fatalf("unexpected snapshot: %s", ass)
 	}
 }
+
+func TestCompileASSSortsAndAppliesBilingualStyle(t *testing.T) {
+	item := project{
+		ID:       "p1",
+		Name:     "Bilingual",
+		Revision: 1,
+		Media:    media{Width: 1920, Height: 1080},
+		Style: style{
+			TargetFont:          "Noto Sans SC",
+			TargetSize:          54,
+			TargetColor:         "#FEF08A",
+			SourceFont:          "Noto Sans JP",
+			SourceSize:          34,
+			SourceColor:         "#BAE6FD",
+			Order:               "ja-top",
+			BottomAnchor:        90,
+			BoxOpacity:          70,
+			OutlineWidth:        3,
+			SafeMarginPct:       6,
+			StripTrailingPeriod: true,
+		},
+		Cues: []cue{
+			{ID: "late", SpeechStart: 5000, SpeechEnd: 6000, DisplayStart: 5000, DisplayEnd: 6000, Source: "二番目。", Target: "第二句。"},
+			{ID: "early", SpeechStart: 1000, SpeechEnd: 2000, DisplayStart: 1000, DisplayEnd: 2000, Source: "一番目。", Target: "第一句。"},
+		},
+	}
+
+	ass := compileASS(item)
+	if !strings.Contains(ass, "Style: Target,Noto Sans SC,54,&H008AF0FE,") {
+		t.Fatalf("missing expected Target style line: %s", ass)
+	}
+	earlyPos := strings.Index(ass, "一番目")
+	latePos := strings.Index(ass, "二番目")
+	if earlyPos < 0 || latePos < 0 || earlyPos > latePos {
+		t.Fatalf("expected cues sorted by DisplayStart: %s", ass)
+	}
+	if strings.Contains(ass, "第一句。") || strings.Contains(ass, "一番目。") {
+		t.Fatalf("expected trailing period stripped: %s", ass)
+	}
+	if !strings.Contains(ass, `{\fnNoto Sans JP\fs34\c&H00FDE6BA}一番目\N{\fnNoto Sans SC\fs54\c&H008AF0FE}第一句`) {
+		t.Fatalf("expected ja-top order with independent font/size/color: %s", ass)
+	}
+}
