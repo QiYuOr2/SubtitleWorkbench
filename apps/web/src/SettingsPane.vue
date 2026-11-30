@@ -208,7 +208,12 @@ async function submit(action: "save" | "check") {
           </select>
         </label>
         <label>
-          计算精度
+          <span class="label-inline">
+            计算精度
+            <InfoTip
+              :text="`int8：占用最小、速度最快，CPU 推理首选\nfloat16：精度与速度均衡，NVIDIA CUDA 推荐\nint8_float16：GPU 省显存折中方案，显存吃紧时可选\nfloat32：最高精度但最慢，仅在低精度异常时使用`"
+            />
+          </span>
           <select v-model="settings.asr_compute_type" :disabled="busy">
             <option value="int8">int8</option>
             <option value="float16">float16</option>

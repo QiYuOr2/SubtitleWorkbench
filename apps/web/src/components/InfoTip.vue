@@ -82,7 +82,8 @@ function hide() {
 .info-tip-bubble {
   position: fixed;
   z-index: 9999;
-  max-width: 260px;
+  max-width: 300px;
+  white-space: pre-line;
   padding: 6px 10px;
   border-radius: 6px;
   background: #181818;
