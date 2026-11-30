@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
 
     <template v-else-if="wb.project.value">
       <main
-        class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.12fr)_minmax(420px,1fr)]"
+        class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_410px] xl:grid-cols-[minmax(0,1fr)_440px]"
         :aria-busy="wb.busy.value"
       >
         <MediaPane
