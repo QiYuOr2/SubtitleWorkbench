@@ -549,7 +549,10 @@ func (a api) waveform(w http.ResponseWriter, r *http.Request) {
 
 func (a api) previewFrame(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		TimeMS int64 `json:"time_ms"`
+		TimeMS   int64            `json:"time_ms"`
+		Style    *style           `json:"style,omitempty"`
+		Speakers []speakerProfile `json:"speakers,omitempty"`
+		Cues     []cue            `json:"cues,omitempty"`
 	}
 	if !readJSON(w, r, &input) {
 		return
@@ -558,6 +561,15 @@ func (a api) previewFrame(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.internal(w, err)
 		return
+	}
+	if input.Style != nil {
+		item.Style = *input.Style
+	}
+	if input.Speakers != nil {
+		item.Speakers = input.Speakers
+	}
+	if input.Cues != nil {
+		item.Cues = input.Cues
 	}
 	if item.Media.VideoCodec == "" {
 		fail(w, http.StatusUnprocessableEntity, "当前项目没有视频轨，无法生成验收帧")

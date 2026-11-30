@@ -42,11 +42,11 @@ func estimateSegmentWidthPx(segment string, fontSize int) float64 {
 	for _, r := range segment {
 		switch {
 		case r == ' ':
-			width += float64(fontSize) * 0.34
+			width += float64(fontSize) * 0.28
 		case r <= 0x007F:
-			width += float64(fontSize) * 0.56
+			width += float64(fontSize) * 0.46
 		default:
-			width += float64(fontSize) * 1.02
+			width += float64(fontSize) * 0.82
 		}
 	}
 	return width
@@ -188,7 +188,7 @@ func compileASS(item project) string {
 			maxBoxW := max(120, width-2*cueMarginX)
 			boxW := maxBoxW
 			if eff.BoxMode == "fit" {
-				padX := max(28, max(eff.TargetSize, eff.SourceSize)*7/10)
+				padX := max(22, max(eff.TargetSize, eff.SourceSize)*45/100)
 				maxLinePx := 0
 				if target != "" {
 					maxLinePx = max(maxLinePx, estimateMaxLineWidthPx(target, eff.TargetSize))
@@ -196,17 +196,17 @@ func compileASS(item project) string {
 				if source != "" {
 					maxLinePx = max(maxLinePx, estimateMaxLineWidthPx(source, eff.SourceSize))
 				}
-				boxW = min(maxBoxW, max(120, maxLinePx+2*padX))
+				boxW = min(maxBoxW, max(100, maxLinePx+2*padX))
 			}
-			padY := max(14, max(eff.TargetSize, eff.SourceSize)/3)
+			padY := max(10, max(eff.TargetSize, eff.SourceSize)/5)
 			textH := 0
 			if target != "" {
-				textH += estimateLineCount(target, boxW-32, eff.TargetSize) * int(float64(eff.TargetSize)*1.22)
+				textH += estimateLineCount(target, boxW-32, eff.TargetSize) * int(float64(eff.TargetSize)*0.96)
 			}
 			if source != "" {
-				textH += estimateLineCount(source, boxW-32, eff.SourceSize) * int(float64(eff.SourceSize)*1.22)
+				textH += estimateLineCount(source, boxW-32, eff.SourceSize) * int(float64(eff.SourceSize)*0.96)
 			}
-			boxH := max(40, textH+2*padY)
+			boxH := max(36, textH+2*padY)
 			textAnchor = max(boxH/2, anchor-padY)
 			fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Box,%s,0,0,0,,{\\an2\\pos(%d,%d)\\bord0\\shad0\\1c&H000000&\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}\n",
 				assTime(start), assTime(end), name, width/2, anchor, cueBoxAlpha, boxW, boxW, boxH, boxH)

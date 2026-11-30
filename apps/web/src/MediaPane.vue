@@ -38,7 +38,11 @@ async function fetchLibassFrame() {
   previewLoading.value = true;
   previewError.value = "";
   try {
-    const blob = await api.previewFrame(props.project.id, time.value);
+    const blob = await api.previewFrame(props.project.id, time.value, {
+      style: props.project.style,
+      speakers: props.project.speakers,
+      cues: props.project.cues,
+    });
     revokePreview();
     previewUrl.value = URL.createObjectURL(blob);
   } catch (failure) {
@@ -100,16 +104,16 @@ const captionBoxStyle = computed(() => {
           right: `${layout.safe_margin_pct}%`,
           marginInline: "auto",
           width: "fit-content",
-          padding: "5px 16px",
+          padding: "0.7cqw 1.4cqw",
         }
       : {
           left: `${layout.safe_margin_pct}%`,
           right: `${layout.safe_margin_pct}%`,
           marginInline: "0",
           width: "auto",
-          padding: "5px 12px",
+          padding: "0.7cqw 1.0cqw",
         }),
-    backgroundColor: layout.show_box ? `rgb(12 12 16 / ${(layout.box_opacity / 100).toFixed(2)})` : "transparent",
+    backgroundColor: layout.show_box ? `rgb(0 0 0 / ${(layout.box_opacity / 100).toFixed(2)})` : "transparent",
     textShadow: shadow,
   };
 });
@@ -123,7 +127,7 @@ const targetLineStyle = computed(() => {
       : layout.target_color;
   return {
     fontFamily: `"${layout.target_font}", "Microsoft YaHei UI", sans-serif`,
-    fontSize: `${(layout.target_size / width) * 100}cqw`,
+    fontSize: `${((layout.target_size * 0.78) / width) * 100}cqw`,
     color: resolvedTargetColor,
     fontWeight: String(layout.target_weight || 600),
   };
@@ -134,7 +138,7 @@ const sourceLineStyle = computed(() => {
   const width = props.project.media.width || 1920;
   return {
     fontFamily: `"${layout.source_font}", "Yu Gothic UI", sans-serif`,
-    fontSize: `${(layout.source_size / width) * 100}cqw`,
+    fontSize: `${((layout.source_size * 0.78) / width) * 100}cqw`,
     color: layout.source_color,
     fontWeight: String(layout.source_weight || 400),
   };
@@ -321,7 +325,7 @@ defineExpose({ seek });
         />
         <div
           v-if="active && !failed && previewMode === 'fast'"
-          class="absolute text-center rounded-6px border border-dashed cursor-ns-resize select-none whitespace-pre-line break-words hover:border-[#9ea3ff]"
+          class="absolute text-center border border-dashed cursor-ns-resize select-none whitespace-pre-line break-words hover:border-[#9ea3ff]"
           :class="dragging ? 'border-[#9ea3ff]' : 'border-white/24'"
           :style="captionBoxStyle"
           title="上下拖动可调整字幕底部锚点"

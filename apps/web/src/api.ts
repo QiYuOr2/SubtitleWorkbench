@@ -202,8 +202,11 @@ export const api = {
   checkTools: (settings: Settings) => request<ToolStatus[]>("/tools/check", "POST", settings),
   pickPath: (kind: "file" | "folder", preset?: "media" | "exe") =>
     request<{ path: string }>("/system/pick-path", "POST", { kind, preset }),
-  previewFrame: (id: string, time_ms: number) =>
-    requestBlob(`/projects/${id}/preview-frame`, { time_ms }),
+  previewFrame: (
+    id: string,
+    time_ms: number,
+    draft?: Pick<Project, "style" | "speakers" | "cues">,
+  ) => requestBlob(`/projects/${id}/preview-frame`, { time_ms, ...draft }),
   deleteProject: (id: string) => request<{ deleted: string }>(`/projects/${id}`, "DELETE"),
   retranscribeCue: (id: string, start_ms: number, end_ms: number) =>
     request<{ candidate: string }>(`/projects/${id}/retranscribe-cue`, "POST", { start_ms, end_ms }),
