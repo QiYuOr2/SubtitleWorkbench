@@ -27,16 +27,18 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand">
-        <span class="brand-icon"><UiIcon name="Subtitles" /></span>
+  <header class="min-h-13 px-4 py-2 md:py-0 border-b border-line bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="flex items-center gap-2 font-semibold whitespace-nowrap">
+        <span class="size-7 rounded-lg text-white bg-ink grid place-items-center shrink-0">
+          <UiIcon name="Subtitles" />
+        </span>
         <span>字幕工作台</span>
       </div>
-      <span class="divider-v" aria-hidden="true" />
+      <span class="w-px h-5 bg-line shrink-0" aria-hidden="true" />
       <select
         v-if="projects.length"
-        class="project-select"
+        class="h-8 max-w-55 px-2.5 rounded-lg border border-field bg-subtle text-13px font-semibold text-ink outline-none focus:border-accent disabled:opacity-50"
         aria-label="切换项目"
         :disabled="busy"
         :value="project?.id ?? ''"
@@ -47,7 +49,7 @@ const emit = defineEmits<{
         </option>
       </select>
       <button
-        class="btn outline sm"
+        class="btn btn-outline btn-sm"
         type="button"
         :disabled="busy"
         @click="emit('openNew')"
@@ -56,18 +58,18 @@ const emit = defineEmits<{
       </button>
       <span
         v-if="project && view === 'project'"
-        class="save-status mono"
-        :class="{ 'is-dirty': dirty, muted: !dirty }"
+        class="text-12px whitespace-nowrap tabular-nums"
+        :class="dirty ? 'text-warn-ink font-medium' : 'text-muted'"
         role="status"
       >
         {{ dirty ? `未保存 · r${project.revision}` : `已保存 · r${project.revision}` }}
       </span>
     </div>
 
-    <div class="topbar-right">
+    <div class="flex items-center gap-2 min-w-0 flex-wrap">
       <template v-if="project && view === 'project'">
         <button
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           type="button"
           :disabled="busy || hasActiveJob"
           @click="emit('transcribe')"
@@ -75,7 +77,7 @@ const emit = defineEmits<{
           <UiIcon name="AudioLines" /> {{ hasActiveJob ? "任务运行中…" : "提取并识别" }}
         </button>
         <button
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           type="button"
           :disabled="busy || hasActiveJob || !project.cues.length"
           @click="emit('translate')"
@@ -83,7 +85,7 @@ const emit = defineEmits<{
           自动翻译
         </button>
         <button
-          class="btn ghost sm"
+          class="btn btn-ghost btn-sm"
           type="button"
           :disabled="!canUndo || busy"
           title="撤销"
@@ -92,7 +94,7 @@ const emit = defineEmits<{
           撤销
         </button>
         <button
-          class="btn ghost sm"
+          class="btn btn-ghost btn-sm"
           type="button"
           :disabled="!canRedo || busy"
           title="重做"
@@ -100,9 +102,9 @@ const emit = defineEmits<{
         >
           重做
         </button>
-        <span class="divider-v" aria-hidden="true" />
+        <span class="w-px h-5 bg-line shrink-0" aria-hidden="true" />
         <button
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           type="button"
           :disabled="!dirty || busy"
           @click="emit('save')"
@@ -111,7 +113,8 @@ const emit = defineEmits<{
         </button>
       </template>
       <button
-        class="btn ghost sm"
+        class="btn btn-ghost btn-sm"
+        :class="{ 'btn-active': view === 'settings' }"
         type="button"
         :disabled="busy"
         :aria-pressed="view === 'settings'"
@@ -121,7 +124,7 @@ const emit = defineEmits<{
       </button>
       <button
         v-if="project && view === 'project'"
-        class="btn primary sm"
+        class="btn btn-primary btn-sm"
         type="button"
         :disabled="!project.cues.length || busy"
         @click="emit('exportAss')"
@@ -131,70 +134,3 @@ const emit = defineEmits<{
     </div>
   </header>
 </template>
-
-<style scoped>
-.topbar {
-  height: 52px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border);
-  background: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-shrink: 0;
-}
-.topbar-left,
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.brand-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius);
-  color: #fff;
-  background: var(--text);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-.divider-v {
-  width: 1px;
-  height: 20px;
-  background: var(--border);
-  flex-shrink: 0;
-}
-.project-select {
-  width: auto;
-  max-width: 220px;
-  min-height: 32px;
-  padding: 4px 10px;
-  font-weight: 600;
-  background: var(--subtle);
-}
-.save-status {
-  font-size: 12px;
-  white-space: nowrap;
-}
-.save-status.is-dirty {
-  color: var(--warn-ink);
-  font-weight: 500;
-}
-@media (max-width: 720px) {
-  .topbar {
-    height: auto;
-    padding: 8px 12px;
-    flex-wrap: wrap;
-  }
-}
-</style>

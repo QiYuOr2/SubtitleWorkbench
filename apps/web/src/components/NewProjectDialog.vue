@@ -51,12 +51,17 @@ defineExpose({ open, close });
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="new-title" @cancel="busy && $event.preventDefault()">
-    <form class="dialog-form" @submit.prevent="submit">
-      <div class="section-heading">
-        <h2 id="new-title">新建项目</h2>
+  <dialog
+    ref="dialog"
+    class="m-auto w-[min(460px,calc(100vw-32px))] p-5 rounded-xl border border-line bg-white text-ink shadow-[0_18px_48px_rgb(0_0_0/0.16)]"
+    aria-labelledby="new-title"
+    @cancel="busy && $event.preventDefault()"
+  >
+    <form class="grid gap-3.5" @submit.prevent="submit">
+      <div class="section-head">
+        <h2 id="new-title" class="text-18px font-semibold">新建项目</h2>
         <button
-          class="btn ghost icon-button"
+          class="btn btn-ghost btn-icon"
           type="button"
           :disabled="busy"
           aria-label="关闭"
@@ -65,27 +70,29 @@ defineExpose({ open, close });
           <UiIcon name="X" />
         </button>
       </div>
-      <label>
+      <label class="field-label">
         项目名称
         <input
           v-model="name"
+          class="field-control"
           :disabled="busy"
           placeholder="默认使用媒体文件名"
           maxlength="80"
           autofocus
         />
       </label>
-      <label>
+      <label class="field-label">
         本机媒体路径
-        <div class="path-field">
+        <div class="flex items-center gap-2">
           <input
             v-model="mediaPath"
+            class="field-control"
             :disabled="busy || picking"
             placeholder="例如 D:\Videos\clip.mp4"
             required
           />
           <button
-            class="btn outline sm"
+            class="btn btn-outline btn-sm shrink-0"
             type="button"
             :disabled="busy || picking"
             @click="browseMedia"
@@ -94,12 +101,12 @@ defineExpose({ open, close });
           </button>
         </div>
       </label>
-      <p v-if="error || pickError" class="message" role="alert">
+      <p v-if="error || pickError" class="msg-box" role="alert">
         <UiIcon name="CircleAlert" />{{ error || pickError }}
       </p>
-      <div class="actions dialog-actions">
-        <button class="btn outline" type="button" :disabled="busy" @click="close">取消</button>
-        <button class="btn primary" type="submit" :disabled="busy || picking">
+      <div class="actions-row justify-end pt-1">
+        <button class="btn btn-outline" type="button" :disabled="busy" @click="close">取消</button>
+        <button class="btn btn-primary" type="submit" :disabled="busy || picking">
           {{ busy ? "正在检测…" : "创建项目" }}
         </button>
       </div>

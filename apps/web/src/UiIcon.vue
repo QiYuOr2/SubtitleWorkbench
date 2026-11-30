@@ -36,7 +36,7 @@ defineProps<{ name: keyof typeof icons }>();
 </script>
 
 <template>
-  <span class="icon" aria-hidden="true">
+  <span class="ui-icon inline-flex items-center justify-center size-5 shrink-0 leading-none [&_svg]:block" aria-hidden="true">
     <component :is="icons[name]" :size="18" :stroke-width="1.5" trigger="none" />
   </span>
 </template>

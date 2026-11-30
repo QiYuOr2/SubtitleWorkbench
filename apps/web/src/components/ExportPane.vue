@@ -27,15 +27,24 @@ const statusText: Record<string, string> = {
   cancelled: "已取消",
   interrupted: "已中断",
 };
+
+function jobBadgeClass(status: string) {
+  if (status === "succeeded") return "bg-ok-bg text-ok-ink border-transparent";
+  if (status === "failed" || status === "interrupted") return "bg-stale-bg text-stale-ink border-transparent";
+  if (status === "running" || status === "queued" || status === "validating") {
+    return "bg-accent-subtle text-accent border-transparent";
+  }
+  return "bg-white text-muted border-line";
+}
 </script>
 
 <template>
-  <section class="export-pane" aria-labelledby="exports-heading">
-    <div class="group-block">
-      <div class="section-heading">
-        <h2 class="pane-title">后台任务与压制</h2>
+  <section class="grid gap-4" aria-labelledby="exports-heading">
+    <div class="grid gap-2">
+      <div class="section-head">
+        <h2 class="text-14px font-semibold">后台任务与压制</h2>
         <button
-          class="btn primary sm"
+          class="btn btn-primary btn-sm"
           type="button"
           :disabled="!hasVideo || !hasCues || hasActiveJob"
           @click="emit('burnVideo')"
@@ -43,69 +52,90 @@ const statusText: Record<string, string> = {
           压制成品视频
         </button>
       </div>
-      <p v-if="!jobs.length" class="muted">暂无识别或处理任务</p>
-      <ul v-else class="job-list">
-        <li v-for="item in jobs" :key="item.id" class="job-item">
-          <div class="job-head">
-            <strong>{{ item.kind === "transcribe" ? "提取并识别" : item.kind === "translate" ? "自动翻译" : item.kind === "burn" ? "压制成品视频" : item.kind === "proxy" ? "生成审片代理" : item.kind }}</strong>
-            <span class="job-badge" :class="`st-${item.status}`">
+      <p v-if="!jobs.length" class="text-13px text-muted">暂无识别或处理任务</p>
+      <ul v-else class="list-none m-0 p-0 grid gap-2">
+        <li
+          v-for="item in jobs"
+          :key="item.id"
+          class="border border-line rounded-lg px-3 py-2.5 bg-subtle grid gap-1.5"
+        >
+          <div class="section-head">
+            <strong class="text-13px font-semibold">
+              {{
+                item.kind === "transcribe"
+                  ? "提取并识别"
+                  : item.kind === "translate"
+                    ? "自动翻译"
+                    : item.kind === "burn"
+                      ? "压制成品视频"
+                      : item.kind === "proxy"
+                        ? "生成审片代理"
+                        : item.kind
+              }}
+            </strong>
+            <span class="badge-pill border" :class="jobBadgeClass(item.status)">
               {{ statusText[item.status] || item.status }}
             </span>
           </div>
-          <p class="job-msg">{{ item.message }}</p>
+          <p class="text-13px text-ink break-words">{{ item.message }}</p>
           <div
             v-if="item.status === 'queued' || item.status === 'running' || item.status === 'validating'"
-            class="job-bar-track"
+            class="h-1.25 rounded-full bg-line overflow-hidden"
           >
             <div
-              class="job-bar-fill"
+              class="h-full bg-accent rounded-full transition-[width] duration-280 ease-out"
               :style="{ width: `${Math.max(6, item.progress || 0)}%` }"
             />
           </div>
-          <div class="job-meta">
-            <time class="muted mono" :datetime="item.updated_at">
+          <div class="section-head">
+            <time class="text-12px text-muted tabular-nums" :datetime="item.updated_at">
               {{ new Date(item.updated_at).toLocaleString() }}
             </time>
             <button
               v-if="item.status === 'queued' || item.status === 'running'"
-              class="btn outline sm"
+              class="btn btn-outline btn-sm"
               type="button"
               @click="emit('cancelJob')"
             >
               取消任务
             </button>
           </div>
-          <details v-if="item.log" class="job-log-details">
-            <summary class="muted">查看运行日志</summary>
-            <pre class="job-log mono">{{ item.log }}</pre>
+          <details v-if="item.log">
+            <summary class="text-12px text-muted cursor-pointer">查看运行日志</summary>
+            <pre class="mt-1.5 p-2 rounded-6px bg-[#18181b] text-[#e4e4e7] text-11px tabular-nums max-h-40 overflow-auto whitespace-pre-wrap break-all">{{ item.log }}</pre>
           </details>
         </li>
       </ul>
     </div>
 
-    <div class="group-block">
-      <h2 id="exports-heading" class="pane-title">ASS 导出记录</h2>
-      <p v-if="!exports.length" class="muted">暂无导出记录</p>
-      <ul v-else class="export-list">
-        <li v-for="record in exports" :key="record.id">
-          <a class="export-link" :href="`/api/exports/${record.id}`" download>
-            <UiIcon name="Download" /><span>{{ record.name }}</span>
+    <div class="grid gap-2">
+      <h2 id="exports-heading" class="text-14px font-semibold">ASS 导出记录</h2>
+      <p v-if="!exports.length" class="text-13px text-muted">暂无导出记录</p>
+      <ul v-else class="list-none m-0 p-0 grid divide-y divide-line">
+        <li v-for="record in exports" :key="record.id" class="grid gap-1 py-2">
+          <a
+            class="min-w-0 flex items-center gap-1 text-accent no-underline hover:underline"
+            :href="`/api/exports/${record.id}`"
+            download
+          >
+            <UiIcon name="Download" />
+            <span class="break-words">{{ record.name }}</span>
           </a>
-          <time class="muted mono" :datetime="record.created_at">
+          <time class="text-12px text-muted tabular-nums pl-6" :datetime="record.created_at">
             修订 r{{ record.revision }} · {{ new Date(record.created_at).toLocaleString() }}
           </time>
         </li>
       </ul>
     </div>
 
-    <div class="group-block project-manage">
-      <h2 class="pane-title">项目归档与管理</h2>
-      <div class="actions">
-        <a class="btn outline sm" :href="`/api/projects/${projectId}/bundle`" download>
+    <div class="grid gap-2 pt-3 border-t border-line">
+      <h2 class="text-14px font-semibold">项目归档与管理</h2>
+      <div class="actions-row">
+        <a class="btn btn-outline btn-sm no-underline" :href="`/api/projects/${projectId}/bundle`" download>
           <UiIcon name="Download" /> 导出项目包 (JSON)
         </a>
         <button
-          class="btn ghost sm danger-btn"
+          class="btn btn-ghost btn-sm text-stale-ink"
           type="button"
           :disabled="hasActiveJob"
           @click="emit('deleteProject')"
@@ -116,134 +146,3 @@ const statusText: Record<string, string> = {
     </div>
   </section>
 </template>
-
-<style scoped>
-.export-pane {
-  display: grid;
-  gap: 16px;
-}
-.group-block {
-  display: grid;
-  gap: 8px;
-}
-.pane-title {
-  font-size: 14px;
-}
-.export-list,
-.job-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.job-item {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  background: var(--subtle);
-  display: grid;
-  gap: 6px;
-}
-.job-head,
-.job-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.job-msg {
-  font-size: 13px;
-}
-.job-bar-track {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--border);
-  overflow: hidden;
-}
-.job-bar-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 999px;
-  transition: width 0.28s ease;
-}
-.job-badge {
-  font-size: 11px;
-  font-weight: 500;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #fff;
-  border: 1px solid var(--border);
-}
-.job-badge.st-succeeded {
-  background: var(--ok-bg);
-  color: var(--ok-ink);
-  border-color: transparent;
-}
-.job-badge.st-failed,
-.job-badge.st-interrupted {
-  background: var(--stale-bg);
-  color: var(--stale-ink);
-  border-color: transparent;
-}
-.job-badge.st-running,
-.job-badge.st-queued,
-.job-badge.st-validating {
-  background: var(--accent-subtle);
-  color: var(--accent);
-  border-color: transparent;
-}
-.job-log-details summary {
-  font-size: 12px;
-  cursor: pointer;
-}
-.job-log {
-  margin: 6px 0 0;
-  padding: 8px;
-  border-radius: 6px;
-  background: #18181b;
-  color: #e4e4e7;
-  font-size: 11px;
-  max-height: 160px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.export-list li {
-  display: grid;
-  gap: 4px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-.export-link {
-  min-width: 0;
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  color: var(--accent);
-  text-decoration: none;
-}
-.export-link:hover {
-  text-decoration: underline;
-}
-.export-link span:last-child {
-  overflow-wrap: anywhere;
-}
-.export-list time,
-.job-meta time {
-  font-size: 12px;
-}
-.export-list time {
-  padding-left: 28px;
-}
-.project-manage {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.project-manage a {
-  text-decoration: none;
-}
-.danger-btn {
-  color: var(--stale-ink);
-}
-</style>

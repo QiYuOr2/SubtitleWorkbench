@@ -32,7 +32,7 @@ function hide() {
 <template>
   <span
     ref="trigger"
-    class="info-tip"
+    class="inline-grid place-items-center size-3.75 rounded-full border border-field bg-white text-muted text-10px font-semibold leading-none cursor-help shrink-0 hover:border-accent hover:text-accent focus-visible:border-accent focus-visible:text-accent"
     tabindex="0"
     :aria-label="text"
     @mouseenter="show"
@@ -46,7 +46,7 @@ function hide() {
     <div
       v-if="open"
       ref="bubble"
-      class="info-tip-bubble"
+      class="fixed z-9999 max-w-75 whitespace-pre-line px-2.5 py-1.5 rounded-6px bg-ink text-white text-11px font-normal leading-relaxed pointer-events-none shadow-[0_6px_18px_rgb(0_0_0/0.22)]"
       role="tooltip"
       :style="{ left: `${pos.left}px`, top: `${pos.top}px` }"
     >
@@ -54,44 +54,3 @@ function hide() {
     </div>
   </Teleport>
 </template>
-
-<style scoped>
-.info-tip {
-  display: inline-grid;
-  place-items: center;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 1px solid var(--field-border);
-  background: #fff;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: help;
-  flex-shrink: 0;
-}
-.info-tip:hover,
-.info-tip:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-</style>
-
-<style>
-.info-tip-bubble {
-  position: fixed;
-  z-index: 9999;
-  max-width: 300px;
-  white-space: pre-line;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: #181818;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.45;
-  pointer-events: none;
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
-}
-</style>

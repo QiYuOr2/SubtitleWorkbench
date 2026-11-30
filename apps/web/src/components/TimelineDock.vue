@@ -91,7 +91,7 @@ function onBarPointerDown(
   event: PointerEvent,
 ) {
   const bar = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-cue-bar]");
-  const trackEl = bar?.closest<HTMLElement>(".lane-track");
+  const trackEl = bar?.closest<HTMLElement>("[data-lane-track]");
   if (!bar || !trackEl) return;
   drag = {
     id: cue.id,
@@ -152,10 +152,13 @@ function onBarPointerUp() {
 </script>
 
 <template>
-  <section class="timeline-dock" :class="{ 'is-collapsed': collapsed }" aria-label="双轨时间轴">
-    <div class="timeline-toolbar">
-      <div class="actions">
-        <strong class="dock-title">双轨时间轴</strong>
+  <section
+    class="border-t border-line bg-subtle px-4 pt-2.5 pb-3 flex flex-col gap-2 shrink-0"
+    aria-label="双轨时间轴"
+  >
+    <div class="flex items-center justify-between gap-2 flex-wrap">
+      <div class="actions-row">
+        <strong class="text-12px font-semibold">双轨时间轴</strong>
         <div class="seg-tabs" role="group" aria-label="时间轴接续模式">
           <button
             type="button"
@@ -182,25 +185,25 @@ function onBarPointerUp() {
             全部连续
           </button>
         </div>
-        <span class="muted mono drag-hint">
+        <span class="text-muted tabular-nums text-11px">
           {{ dragLabel || "可在字幕区间拖动字幕块平移，或拖拽左右边缘调整时长" }}
         </span>
       </div>
 
-      <div class="actions">
-        <div class="shift-inline">
+      <div class="actions-row">
+        <div class="inline-flex items-center gap-1">
           <input
             v-model.number="shiftMs"
             type="number"
             step="50"
-            class="shift-input mono"
+            class="w-19.5 h-7.5 px-1.5 rounded-lg border border-field bg-white text-12px tabular-nums outline-none focus:border-accent"
             placeholder="±ms"
             aria-label="整轨平移毫秒数"
             @keydown.enter.prevent="applyShift"
           />
           <button
             type="button"
-            class="btn outline sm"
+            class="btn btn-outline btn-sm"
             :disabled="!shiftMs"
             title="将所有未锁定字幕整体平移指定毫秒"
             @click="applyShift"
@@ -210,7 +213,7 @@ function onBarPointerUp() {
         </div>
         <button
           type="button"
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           :disabled="!selectedID"
           @click="emit('split')"
         >
@@ -218,7 +221,7 @@ function onBarPointerUp() {
         </button>
         <button
           type="button"
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           :disabled="!selectedID"
           @click="emit('merge')"
         >
@@ -226,7 +229,7 @@ function onBarPointerUp() {
         </button>
         <button
           type="button"
-          class="btn ghost sm"
+          class="btn btn-ghost btn-sm"
           @click="collapsed = !collapsed"
         >
           {{ collapsed ? "展开时间轴" : "折叠时间轴" }}
@@ -234,13 +237,18 @@ function onBarPointerUp() {
       </div>
     </div>
 
-    <div v-show="!collapsed" class="timeline-lanes">
-      <div class="lane-row">
-        <span class="lane-label">音频波形</span>
-        <div class="lane-track wave-track" @click="handleTrackClick">
+    <div v-show="!collapsed" class="grid gap-1.5">
+      <!-- Waveform -->
+      <div class="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-2">
+        <span class="text-11px text-muted text-right whitespace-nowrap">音频波形</span>
+        <div
+          data-lane-track
+          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden cursor-pointer flex items-center"
+          @click="handleTrackClick"
+        >
           <svg
             v-if="peaks.length"
-            class="wave-svg"
+            class="size-full block pointer-events-none"
             :viewBox="`0 0 ${peaks.length} 24`"
             preserveAspectRatio="none"
             aria-hidden="true"
@@ -255,22 +263,32 @@ function onBarPointerUp() {
               :fill="(idx / peaks.length) * safeDuration <= currentTime ? '#4c50a1' : '#c7c9dc'"
             />
           </svg>
-          <span v-else class="wave-placeholder muted">
+          <span v-else class="w-full text-center text-11px text-muted pointer-events-none">
             {{ loadingWave ? "正在提取音频波形…" : "波形不可用（需配置 FFmpeg）" }}
           </span>
-          <div class="playhead" :style="{ left: percent(currentTime) }" aria-hidden="true" />
+          <div
+            class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
+            :style="{ left: percent(currentTime) }"
+            aria-hidden="true"
+          />
         </div>
       </div>
-      <div class="lane-row">
-        <span class="lane-label">语音区间</span>
-        <div class="lane-track speech-track" @click="handleTrackClick">
+
+      <!-- Speech Reference Track (Read-only) -->
+      <div class="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-2">
+        <span class="text-11px text-muted text-right whitespace-nowrap">语音区间</span>
+        <div
+          data-lane-track
+          class="relative h-4 bg-[#f1f1f4] border border-[#e4e4e7] rounded-6px overflow-hidden cursor-pointer"
+          @click="handleTrackClick"
+        >
           <button
             v-for="cue in cues"
             v-show="cue.speech_start_ms < safeDuration"
             :key="`sp-${cue.id}`"
             type="button"
-            class="speech-marker"
-            :class="{ 'is-selected': cue.id === selectedID }"
+            class="absolute inset-y-1 min-w-0.75 p-0 border-0 rounded-2px cursor-pointer"
+            :class="cue.id === selectedID ? 'bg-[#8488c2] z-2' : 'bg-[#c5c7d2]'"
             :style="{
               left: percent(cue.speech_start_ms),
               right: percent(safeDuration - cue.speech_end_ms),
@@ -278,13 +296,22 @@ function onBarPointerUp() {
             :title="`语音基准（只读）：${cue.source_text || timecode(cue.speech_start_ms)}`"
             @click.stop="emit('select', cue.id)"
           />
-          <div class="playhead" :style="{ left: percent(currentTime) }" aria-hidden="true" />
+          <div
+            class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
+            :style="{ left: percent(currentTime) }"
+            aria-hidden="true"
+          />
         </div>
       </div>
 
-      <div class="lane-row">
-        <span class="lane-label">字幕区间</span>
-        <div class="lane-track" @click="handleTrackClick">
+      <!-- Editable Subtitle Display Track -->
+      <div class="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-2">
+        <span class="text-11px text-muted text-right whitespace-nowrap">字幕区间</span>
+        <div
+          data-lane-track
+          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden cursor-pointer"
+          @click="handleTrackClick"
+        >
           <div
             v-for="cue in cues"
             v-show="cue.display_start_ms < safeDuration"
@@ -292,8 +319,12 @@ function onBarPointerUp() {
             role="button"
             tabindex="0"
             data-cue-bar
-            class="cue-bar"
-            :class="{ 'is-selected': cue.id === selectedID }"
+            class="absolute inset-y-0.75 min-w-2 p-0 rounded-4px border cursor-grab active:cursor-grabbing select-none touch-none"
+            :class="
+              cue.id === selectedID
+                ? 'bg-accent border-accent z-2'
+                : 'bg-[#e7e8f8] border-[#c9cae6]'
+            "
             :style="{
               left: percent(cue.display_start_ms),
               right: percent(safeDuration - cue.display_end_ms),
@@ -305,178 +336,23 @@ function onBarPointerUp() {
             @keydown.enter.prevent="emit('select', cue.id)"
           >
             <span
-              class="cue-handle left"
+              class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/35 after:content-empty after:absolute after:inset-y-1 after:left-0.5 after:w-0.5 after:rounded-1px"
+              :class="cue.id === selectedID ? 'after:bg-white/65' : 'after:bg-accent/35'"
               @pointerdown.stop="onBarPointerDown(cue, 'display', 'start', $event)"
             />
             <span
-              class="cue-handle right"
+              class="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/35 after:content-empty after:absolute after:inset-y-1 after:right-0.5 after:w-0.5 after:rounded-1px"
+              :class="cue.id === selectedID ? 'after:bg-white/65' : 'after:bg-accent/35'"
               @pointerdown.stop="onBarPointerDown(cue, 'display', 'end', $event)"
             />
           </div>
-          <div class="playhead" :style="{ left: percent(currentTime) }" aria-hidden="true" />
+          <div
+            class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
+            :style="{ left: percent(currentTime) }"
+            aria-hidden="true"
+          />
         </div>
       </div>
     </div>
   </section>
 </template>
-
-<style scoped>
-.timeline-dock {
-  border-top: 1px solid var(--border);
-  background: var(--subtle);
-  padding: 10px 16px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.timeline-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.dock-title {
-  font-size: 12px;
-}
-.drag-hint {
-  font-size: 11px;
-}
-.shift-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-input.shift-input {
-  width: 78px;
-  min-height: 30px;
-  padding: 2px 6px;
-  font-size: 12px;
-}
-.timeline-lanes {
-  display: grid;
-  gap: 6px;
-}
-.lane-row {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-.lane-label {
-  font-size: 11px;
-  color: var(--muted);
-  text-align: right;
-  white-space: nowrap;
-}
-.lane-track {
-  position: relative;
-  height: 24px;
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-  cursor: pointer;
-}
-.cue-bar {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  min-width: 8px;
-  padding: 0;
-  border: 1px solid #c9cae6;
-  border-radius: 4px;
-  background: #e7e8f8;
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-}
-.cue-bar:active {
-  cursor: grabbing;
-}
-.speech-track {
-  height: 16px;
-  background: #f1f1f4;
-  border-color: #e4e4e7;
-}
-.speech-marker {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  min-width: 3px;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: #c5c7d2;
-  cursor: pointer;
-}
-.speech-marker.is-selected {
-  background: #8488c2;
-  z-index: 2;
-}
-.cue-bar.is-selected {
-  background: var(--accent);
-  border-color: var(--accent);
-  z-index: 2;
-}
-.cue-handle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 6px;
-  cursor: ew-resize;
-}
-.cue-handle.left {
-  left: 0;
-}
-.cue-handle.right {
-  right: 0;
-}
-.cue-handle::after {
-  content: "";
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  width: 2px;
-  border-radius: 1px;
-  background: rgb(76 80 161 / 0.35);
-}
-.cue-handle.left::after {
-  left: 2px;
-}
-.cue-handle.right::after {
-  right: 2px;
-}
-.cue-bar.is-selected .cue-handle::after {
-  background: rgb(255 255 255 / 0.65);
-}
-.cue-handle:hover {
-  background: rgb(255 255 255 / 0.35);
-}
-.wave-track {
-  display: flex;
-  align-items: center;
-}
-.wave-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-  pointer-events: none;
-}
-.wave-placeholder {
-  width: 100%;
-  text-align: center;
-  font-size: 11px;
-  pointer-events: none;
-}
-.playhead {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: #d9480f;
-  z-index: 3;
-  pointer-events: none;
-}
-</style>

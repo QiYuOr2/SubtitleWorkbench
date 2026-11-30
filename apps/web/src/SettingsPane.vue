@@ -46,6 +46,12 @@ const filteredLogs = computed(() =>
     : logEntries.value.filter((entry) => entry.level === logFilter.value),
 );
 
+function selectTab(tab: SettingsTab) {
+  activeTab.value = tab;
+  feedback.value = "";
+  if (tab === "logs") void fetchLogs();
+}
+
 async function fetchLogs() {
   loadingLogs.value = true;
   try {
@@ -183,21 +189,28 @@ async function submit(action: "save" | "check") {
     busy.value = false;
   }
 }
+
+function logLevelClass(level: string) {
+  const lv = level.toUpperCase();
+  if (lv === "ERROR") return "text-[#fda4af]";
+  if (lv === "WARN") return "text-[#fde047]";
+  return "text-[#93c5fd]";
+}
 </script>
 
 <template>
-  <div class="settings-layout">
-    <div class="settings-header">
+  <div class="max-w-230 mx-auto grid gap-5">
+    <div class="flex items-end justify-between gap-4 pb-4 border-b border-line flex-wrap">
       <div>
-        <h1>设置</h1>
-        <p class="muted subtitle">{{ currentTabMeta.desc }}</p>
+        <h1 class="text-18px font-semibold">设置</h1>
+        <p class="mt-1 text-13px text-muted">{{ currentTabMeta.desc }}</p>
       </div>
-      <div class="actions">
-        <span v-if="feedback" class="feedback-text" role="status">{{ feedback }}</span>
-        <button class="btn outline sm" type="button" @click="emit('close')">返回工作台</button>
+      <div class="actions-row">
+        <span v-if="feedback" class="text-12px text-ok-ink font-medium" role="status">{{ feedback }}</span>
+        <button class="btn btn-outline btn-sm" type="button" @click="emit('close')">返回工作台</button>
         <button
           v-if="settings && activeTab !== 'shortcuts' && activeTab !== 'logs'"
-          class="btn primary sm"
+          class="btn btn-primary btn-sm"
           type="button"
           :disabled="busy || !!picking"
           @click="submit('save')"
@@ -207,43 +220,46 @@ async function submit(action: "save" | "check") {
       </div>
     </div>
 
-    <p v-if="error" class="message" role="alert"><UiIcon name="CircleAlert" />{{ error }}</p>
+    <p v-if="error" class="msg-box" role="alert"><UiIcon name="CircleAlert" />{{ error }}</p>
 
-    <div class="settings-body">
-      <nav class="settings-nav" aria-label="设置分类">
+    <div class="grid grid-cols-1 md:grid-cols-[180px_minmax(0,1fr)] gap-4 md:gap-7 items-start">
+      <nav class="flex md:grid flex-wrap gap-1" aria-label="设置分类">
         <button
           v-for="tab in tabs"
           :key="tab.id"
           type="button"
-          class="settings-nav-item"
-          :aria-current="activeTab === tab.id ? 'page' : undefined"
-          @click="
-            activeTab = tab.id;
-            feedback = '';
+          class="w-auto md:w-full text-left px-3 py-2 border-0 rounded-lg text-13px font-medium cursor-pointer transition-colors"
+          :class="
+            activeTab === tab.id
+              ? 'bg-accent-subtle text-accent font-semibold'
+              : 'bg-transparent text-muted hover:bg-subtle hover:text-ink'
           "
+          :aria-current="activeTab === tab.id ? 'page' : undefined"
+          @click="selectTab(tab.id)"
         >
           {{ tab.label }}
         </button>
       </nav>
 
-      <div class="settings-content">
+      <div class="min-w-0">
         <template v-if="settings">
           <!-- Tab 1: Tools & Output -->
-          <form v-if="activeTab === 'tools'" class="tab-form" @submit.prevent="submit('save')">
-            <label>
-              <span class="label-row">
+          <form v-if="activeTab === 'tools'" class="grid gap-4 max-w-160" @submit.prevent="submit('save')">
+            <label class="field-label">
+              <span class="section-head">
                 <span class="label-inline">FFmpeg <InfoTip text="留空则自动从系统 PATH 查找" /></span>
-                <a class="guide-link" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">官方下载 ↗</a>
+                <a class="text-12px font-medium text-accent no-underline hover:underline" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">官方下载 ↗</a>
               </span>
-              <div class="path-field">
+              <div class="flex items-center gap-2">
                 <input
                   v-model="settings.ffmpeg"
+                  class="field-control"
                   placeholder="留空则使用 PATH"
                   :disabled="busy || picking === 'ffmpeg'"
                   @input="resetCheck"
                 />
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm shrink-0"
                   type="button"
                   :disabled="busy || !!picking"
                   @click="browsePath('ffmpeg', 'file', 'exe')"
@@ -253,17 +269,18 @@ async function submit(action: "save" | "check") {
               </div>
             </label>
 
-            <label>
+            <label class="field-label">
               <span class="label-inline">ffprobe <InfoTip text="留空则自动从系统 PATH 查找" /></span>
-              <div class="path-field">
+              <div class="flex items-center gap-2">
                 <input
                   v-model="settings.ffprobe"
+                  class="field-control"
                   placeholder="留空则使用 PATH"
                   :disabled="busy || picking === 'ffprobe'"
                   @input="resetCheck"
                 />
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm shrink-0"
                   type="button"
                   :disabled="busy || !!picking"
                   @click="browsePath('ffprobe', 'file', 'exe')"
@@ -273,19 +290,20 @@ async function submit(action: "save" | "check") {
               </div>
             </label>
 
-            <label>
+            <label class="field-label">
               <span class="label-inline">
                 压制视频输出目录
                 <InfoTip text="留空则保存到应用数据目录的 exports 文件夹；压制时文件名自动附加短时间戳（YYMMDD-HHMMSS），绝不覆盖原视频" />
               </span>
-              <div class="path-field">
+              <div class="flex items-center gap-2">
                 <input
                   v-model="settings.export_dir"
+                  class="field-control"
                   placeholder="留空则使用默认项目导出目录"
                   :disabled="busy || picking === 'export_dir'"
                 />
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm shrink-0"
                   type="button"
                   :disabled="busy || !!picking"
                   @click="browsePath('export_dir', 'folder')"
@@ -295,9 +313,9 @@ async function submit(action: "save" | "check") {
               </div>
             </label>
 
-            <div class="actions">
+            <div class="actions-row">
               <button
-                class="btn outline sm"
+                class="btn btn-outline btn-sm"
                 type="button"
                 :disabled="busy || !!picking"
                 @click="submit('check')"
@@ -306,42 +324,43 @@ async function submit(action: "save" | "check") {
               </button>
             </div>
 
-            <dl v-if="visibleTools.length" class="tool-results">
-              <div v-for="tool in visibleTools" :key="tool.name" class="tool-item">
-                <dt>{{ tool.name }}</dt>
-                <dd :class="{ 'is-err': !!tool.error }">{{ tool.version || tool.error }}</dd>
-                <dd v-if="tool.path" class="muted mono">{{ tool.path }}</dd>
+            <dl v-if="visibleTools.length" class="grid gap-2">
+              <div v-for="tool in visibleTools" :key="tool.name" class="px-2.5 py-2 border border-line rounded-lg bg-subtle">
+                <dt class="font-semibold text-13px">{{ tool.name }}</dt>
+                <dd class="text-12px" :class="{ 'text-stale-ink': !!tool.error }">{{ tool.version || tool.error }}</dd>
+                <dd v-if="tool.path" class="text-12px text-muted tabular-nums break-all">{{ tool.path }}</dd>
               </div>
             </dl>
           </form>
 
           <!-- Tab 2: Speech Recognition (ASR) -->
-          <form v-else-if="activeTab === 'asr'" class="tab-form" @submit.prevent="submit('save')">
-            <label>
+          <form v-else-if="activeTab === 'asr'" class="grid gap-4 max-w-160" @submit.prevent="submit('save')">
+            <label class="field-label">
               识别引擎
-              <select v-model="settings.asr_engine" :disabled="busy" @change="resetCheck">
+              <select v-model="settings.asr_engine" class="field-control" :disabled="busy" @change="resetCheck">
                 <option value="faster-whisper-xxl">Faster-Whisper-XXL (独立可执行程序)</option>
                 <option value="faster-whisper-python">faster-whisper (本地 Python 环境)</option>
               </select>
             </label>
 
-            <label v-if="settings.asr_engine === 'faster-whisper-xxl'">
-              <span class="label-row">
+            <label v-if="settings.asr_engine === 'faster-whisper-xxl'" class="field-label">
+              <span class="section-head">
                 <span class="label-inline">
                   Faster-Whisper-XXL 程序路径
                   <InfoTip text="选择 faster-whisper-xxl.exe 的绝对路径，留空则从 PATH 查找" />
                 </span>
-                <a class="guide-link" href="https://github.com/Purfview/whisper-standalone-win/releases" target="_blank" rel="noopener noreferrer">前往 GitHub Releases 下载 ↗</a>
+                <a class="text-12px font-medium text-accent no-underline hover:underline" href="https://github.com/Purfview/whisper-standalone-win/releases" target="_blank" rel="noopener noreferrer">前往 GitHub Releases 下载 ↗</a>
               </span>
-              <div class="path-field">
+              <div class="flex items-center gap-2">
                 <input
                   v-model="settings.asr_xxl_path"
+                  class="field-control"
                   placeholder="例如 D:\Tools\Faster-Whisper-XXL\faster-whisper-xxl.exe"
                   :disabled="busy || picking === 'asr_xxl_path'"
                   @input="resetCheck"
                 />
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm shrink-0"
                   type="button"
                   :disabled="busy || !!picking"
                   @click="browsePath('asr_xxl_path', 'file', 'exe')"
@@ -351,20 +370,21 @@ async function submit(action: "save" | "check") {
               </div>
             </label>
 
-            <label v-else>
+            <label v-else class="field-label">
               <span class="label-inline">
                 Python 解释器路径
                 <InfoTip text="选择已安装 faster-whisper 的独立 Python 虚拟环境 python.exe" />
               </span>
-              <div class="path-field">
+              <div class="flex items-center gap-2">
                 <input
                   v-model="settings.asr_python"
+                  class="field-control"
                   placeholder="例如 D:\Envs\asr\Scripts\python.exe"
                   :disabled="busy || picking === 'asr_python'"
                   @input="resetCheck"
                 />
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm shrink-0"
                   type="button"
                   :disabled="busy || !!picking"
                   @click="browsePath('asr_python', 'file', 'exe')"
@@ -374,23 +394,24 @@ async function submit(action: "save" | "check") {
               </div>
             </label>
 
-            <label>
-              <span class="label-row">
+            <label class="field-label">
+              <span class="section-head">
                 <span class="label-inline">
                   Whisper 模型目录
                   <InfoTip text="选择本地 Whisper 模型文件夹或其上级 models 目录，不会自动联网下载" />
                 </span>
-                <a class="guide-link" href="https://huggingface.co/collections/Systran/faster-whisper" target="_blank" rel="noopener noreferrer">前往 Hugging Face 下载模型 ↗</a>
+                <a class="text-12px font-medium text-accent no-underline hover:underline" href="https://huggingface.co/collections/Systran/faster-whisper" target="_blank" rel="noopener noreferrer">前往 Hugging Face 下载模型 ↗</a>
               </span>
-              <div class="path-field">
+              <div class="flex items-center gap-2">
                 <input
                   v-model="settings.asr_model_dir"
+                  class="field-control"
                   placeholder="例如 D:\SubtitleModels\faster-whisper-large-v2"
                   :disabled="busy || picking === 'asr_model_dir'"
                   @input="resetCheck"
                 />
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm shrink-0"
                   type="button"
                   :disabled="busy || !!picking"
                   @click="browsePath('asr_model_dir', 'folder')"
@@ -398,41 +419,41 @@ async function submit(action: "save" | "check") {
                   {{ picking === "asr_model_dir" ? "选择中…" : "浏览…" }}
                 </button>
               </div>
-              <span class="model-links muted">
+              <span class="text-12px font-normal text-muted">
                 常用推荐：
-                <a class="guide-link" href="https://huggingface.co/Systran/faster-whisper-large-v2" target="_blank" rel="noopener noreferrer">large-v2 ↗</a>
+                <a class="text-accent font-medium no-underline hover:underline" href="https://huggingface.co/Systran/faster-whisper-large-v2" target="_blank" rel="noopener noreferrer">large-v2 ↗</a>
                 ·
-                <a class="guide-link" href="https://huggingface.co/Systran/faster-whisper-large-v3" target="_blank" rel="noopener noreferrer">large-v3 ↗</a>
+                <a class="text-accent font-medium no-underline hover:underline" href="https://huggingface.co/Systran/faster-whisper-large-v3" target="_blank" rel="noopener noreferrer">large-v3 ↗</a>
                 （下载后解压到本地目录再用「浏览…」选择）
               </span>
             </label>
 
-            <div class="field-grid-3">
-              <label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label class="field-label">
                 源语言
-                <select v-model="settings.asr_language" :disabled="busy">
+                <select v-model="settings.asr_language" class="field-control" :disabled="busy">
                   <option value="ja">日语 (ja)</option>
                   <option value="zh">中文 (zh)</option>
                   <option value="en">英语 (en)</option>
                   <option value="auto">自动检测</option>
                 </select>
               </label>
-              <label>
+              <label class="field-label">
                 推理设备
-                <select v-model="settings.asr_device" :disabled="busy" @change="handleDeviceChange">
+                <select v-model="settings.asr_device" class="field-control" :disabled="busy" @change="handleDeviceChange">
                   <option value="cpu">CPU</option>
                   <option value="cuda">CUDA (NVIDIA)</option>
                   <option value="auto">自动</option>
                 </select>
               </label>
-              <label>
+              <label class="field-label">
                 <span class="label-inline">
                   计算精度
                   <InfoTip
                     :text="`int8：占用最小、速度最快，CPU 推理首选\nfloat16：精度与速度均衡，NVIDIA CUDA 推荐\nint8_float16：GPU 省显存折中方案，显存吃紧时可选\nfloat32：最高精度但最慢，仅在低精度异常时使用`"
                   />
                 </span>
-                <select v-model="settings.asr_compute_type" :disabled="busy">
+                <select v-model="settings.asr_compute_type" class="field-control" :disabled="busy">
                   <option value="int8">int8</option>
                   <option value="float16">float16</option>
                   <option value="int8_float16">int8_float16</option>
@@ -441,23 +462,23 @@ async function submit(action: "save" | "check") {
               </label>
             </div>
 
-            <label v-if="settings.asr_engine === 'faster-whisper-xxl'">
+            <label v-if="settings.asr_engine === 'faster-whisper-xxl'" class="field-label">
               <span class="label-inline">
                 说话人分离
                 <InfoTip
                   :text="`关闭：仅识别台词、速度最快，角色手工标注\npyannote_v3.1：主流通用分离模型，适合安静对话与清晰访谈\nreverb_v1：Rev 开源微调模型，抗环境音/混响/BGM 干扰通常更稳\n注：开启需 Faster-Whisper-XXL 具备对应分离模型，结果会汇总到「角色」页`"
                 />
               </span>
-              <select v-model="settings.asr_diarize" :disabled="busy">
+              <select v-model="settings.asr_diarize" class="field-control" :disabled="busy">
                 <option value="">关闭（仅识别台词，角色人工标注）</option>
                 <option value="pyannote_v3.1">开启 · pyannote_v3.1</option>
                 <option value="reverb_v1">开启 · reverb_v1</option>
               </select>
             </label>
 
-            <div class="actions">
+            <div class="actions-row">
               <button
-                class="btn outline sm"
+                class="btn btn-outline btn-sm"
                 type="button"
                 :disabled="busy || !!picking"
                 @click="submit('check')"
@@ -466,11 +487,11 @@ async function submit(action: "save" | "check") {
               </button>
             </div>
 
-            <dl v-if="visibleTools.length" class="tool-results">
-              <div v-for="tool in visibleTools" :key="tool.name" class="tool-item">
-                <dt>{{ tool.name }}</dt>
-                <dd :class="{ 'is-err': !!tool.error }">{{ tool.version || tool.error }}</dd>
-                <dd v-if="tool.path" class="muted mono">{{ tool.path }}</dd>
+            <dl v-if="visibleTools.length" class="grid gap-2">
+              <div v-for="tool in visibleTools" :key="tool.name" class="px-2.5 py-2 border border-line rounded-lg bg-subtle">
+                <dt class="font-semibold text-13px">{{ tool.name }}</dt>
+                <dd class="text-12px" :class="{ 'text-stale-ink': !!tool.error }">{{ tool.version || tool.error }}</dd>
+                <dd v-if="tool.path" class="text-12px text-muted tabular-nums break-all">{{ tool.path }}</dd>
               </div>
             </dl>
           </form>
@@ -478,28 +499,30 @@ async function submit(action: "save" | "check") {
           <!-- Tab 3: Auto Translation -->
           <form
             v-else-if="activeTab === 'translate'"
-            class="tab-form"
+            class="grid gap-4 max-w-160"
             autocomplete="off"
             @submit.prevent="submit('save')"
           >
-            <div class="field-grid">
-              <label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label class="field-label">
                 <span class="label-inline">
                   接口地址 (Base URL)
                   <InfoTip text="支持本地模型服务（如 Ollama http://127.0.0.1:11434/v1）或远程 OpenAI 兼容 API；使用远程接口时会将台词原文发送至该地址" />
                 </span>
                 <input
                   v-model="settings.translate_base_url"
+                  class="field-control"
                   name="wb_translate_base_url"
                   autocomplete="off"
                   placeholder="例如 http://127.0.0.1:11434/v1"
                   :disabled="busy"
                 />
               </label>
-              <label>
+              <label class="field-label">
                 模型名称
                 <input
                   v-model="settings.translate_model"
+                  class="field-control"
                   name="wb_translate_model"
                   autocomplete="off"
                   placeholder="例如 qwen2.5:14b 或 gpt-4o-mini"
@@ -508,14 +531,15 @@ async function submit(action: "save" | "check") {
               </label>
             </div>
 
-            <label>
+            <label class="field-label">
               <span class="label-inline">
                 API Key
                 <InfoTip text="仅保存在本机 SQLite，界面不回显明文；本地 Ollama 等无鉴权服务可留空" />
               </span>
-              <div class="path-field">
+              <div class="flex items-center gap-2">
                 <input
                   v-model="settings.translate_api_key"
+                  class="field-control"
                   :type="showApiKey ? 'text' : 'password'"
                   name="wb_translate_token"
                   autocomplete="new-password"
@@ -523,7 +547,7 @@ async function submit(action: "save" | "check") {
                   :disabled="busy"
                 />
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm shrink-0"
                   type="button"
                   @click="showApiKey = !showApiKey"
                 >
@@ -532,14 +556,14 @@ async function submit(action: "save" | "check") {
               </div>
             </label>
 
-            <div class="glossary-section">
-              <div class="section-heading">
-                <span class="label-inline glossary-title">
+            <div class="grid gap-2">
+              <div class="section-head">
+                <span class="label-inline text-12px font-medium text-ink">
                   术语表
                   <InfoTip text="按原文与译文一一对应配置，自动翻译时会优先遵循这些专有名词译法" />
                 </span>
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm"
                   type="button"
                   :disabled="busy"
                   @click="addGlossaryRow"
@@ -548,23 +572,29 @@ async function submit(action: "save" | "check") {
                 </button>
               </div>
 
-              <div v-if="glossaryRows.length" class="glossary-list">
-                <div v-for="(row, idx) in glossaryRows" :key="idx" class="glossary-row">
+              <div v-if="glossaryRows.length" class="grid gap-2">
+                <div
+                  v-for="(row, idx) in glossaryRows"
+                  :key="idx"
+                  class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2"
+                >
                   <input
                     v-model="row.source"
+                    class="field-control"
                     placeholder="原文（例如 アリス）"
                     :disabled="busy"
                     @input="syncGlossaryToSettings"
                   />
-                  <span class="muted glossary-arrow" aria-hidden="true">→</span>
+                  <span class="text-12px text-muted select-none" aria-hidden="true">→</span>
                   <input
                     v-model="row.target"
+                    class="field-control"
                     placeholder="译文（例如 有珠）"
                     :disabled="busy"
                     @input="syncGlossaryToSettings"
                   />
                   <button
-                    class="btn ghost sm icon-button"
+                    class="btn btn-ghost btn-sm btn-icon-sm"
                     type="button"
                     aria-label="删除词条"
                     title="删除词条"
@@ -575,20 +605,20 @@ async function submit(action: "save" | "check") {
                   </button>
                 </div>
               </div>
-              <p v-else class="muted glossary-empty">暂无术语词条，点击右上角「添加词条」新增对照。</p>
+              <p v-else class="text-12px text-muted py-1.5">暂无术语词条，点击右上角「添加词条」新增对照。</p>
             </div>
           </form>
 
           <!-- Tab 4: Keyboard Shortcuts -->
-          <div v-else-if="activeTab === 'shortcuts'" class="tab-form">
-            <div class="shortcut-list">
-              <div class="shortcut-row">
-                <span class="label-inline shortcut-name">
+          <div v-else-if="activeTab === 'shortcuts'" class="grid gap-4 max-w-160">
+            <div class="grid border-t border-line divide-y divide-line">
+              <div class="flex items-center justify-between gap-4 py-3">
+                <span class="label-inline text-13px font-semibold">
                   上一句
                   <InfoTip text="切换到上一条字幕并同步跳转视频播放点；点击右侧输入框按下组合键即可修改" />
                 </span>
                 <input
-                  class="shortcut-input mono"
+                  class="field-control !w-45 shrink-0 text-center cursor-pointer tabular-nums"
                   readonly
                   :value="recording === 'prevCue' ? '请按下组合键…' : formatShortcutLabel(shortcuts.prevCue)"
                   @focus="recording = 'prevCue'"
@@ -597,13 +627,13 @@ async function submit(action: "save" | "check") {
                 />
               </div>
 
-              <div class="shortcut-row">
-                <span class="label-inline shortcut-name">
+              <div class="flex items-center justify-between gap-4 py-3">
+                <span class="label-inline text-13px font-semibold">
                   下一句
                   <InfoTip text="切换到下一条字幕，在译文输入框打字时也可直接触发；点击右侧输入框按下组合键即可修改" />
                 </span>
                 <input
-                  class="shortcut-input mono"
+                  class="field-control !w-45 shrink-0 text-center cursor-pointer tabular-nums"
                   readonly
                   :value="recording === 'nextCue' ? '请按下组合键…' : formatShortcutLabel(shortcuts.nextCue)"
                   @focus="recording = 'nextCue'"
@@ -614,15 +644,15 @@ async function submit(action: "save" | "check") {
             </div>
 
             <div>
-              <button class="btn outline sm" type="button" @click="resetShortcuts">
+              <button class="btn btn-outline btn-sm" type="button" @click="resetShortcuts">
                 恢复默认快捷键
               </button>
             </div>
           </div>
 
           <!-- Tab 5: Application Logs -->
-          <div v-else class="tab-form logs-tab">
-            <div class="logs-toolbar">
+          <div v-else class="grid gap-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="seg-tabs" role="group" aria-label="日志级别筛选">
                 <button
                   v-for="lv in (['ALL', 'INFO', 'WARN', 'ERROR'] as const)"
@@ -635,30 +665,30 @@ async function submit(action: "save" | "check") {
                   {{ lv === "ALL" ? "全部" : lv }}
                 </button>
               </div>
-              <div class="actions">
+              <div class="actions-row">
                 <button
-                  class="btn outline sm"
+                  class="btn btn-outline btn-sm"
                   type="button"
                   :disabled="loadingLogs"
                   @click="fetchLogs"
                 >
                   {{ loadingLogs ? "刷新中…" : "刷新" }}
                 </button>
-                <a class="btn outline sm log-dl" href="/api/logs/download" download>
+                <a class="btn btn-outline btn-sm no-underline" href="/api/logs/download" download>
                   <UiIcon name="Download" /> 下载日志文件
                 </a>
               </div>
             </div>
 
-            <p v-if="logFile" class="muted mono log-path">当前日志文件：{{ logFile }}</p>
+            <p v-if="logFile" class="text-12px text-muted tabular-nums break-all">当前日志文件：{{ logFile }}</p>
 
-            <div class="log-viewer mono">
-              <div v-if="!filteredLogs.length" class="muted">暂无匹配的日志记录</div>
-              <div v-for="(entry, idx) in filteredLogs" :key="idx" class="log-line">
-                <span class="log-time">{{ entry.time }}</span>
-                <span class="log-lv" :class="`lv-${entry.level.toLowerCase()}`">{{ entry.level }}</span>
-                <span class="log-scope">[{{ entry.scope }}]</span>
-                <span class="log-msg">{{ entry.message }}</span>
+            <div class="bg-[#18181b] text-[#e4e4e7] rounded-lg p-3 text-12px leading-relaxed max-h-110 overflow-auto grid gap-1 tabular-nums">
+              <div v-if="!filteredLogs.length" class="text-[#a1a1aa]">暂无匹配的日志记录</div>
+              <div v-for="(entry, idx) in filteredLogs" :key="idx" class="flex items-baseline gap-2 whitespace-pre-wrap break-words">
+                <span class="text-[#a1a1aa] shrink-0">{{ entry.time }}</span>
+                <span class="font-semibold shrink-0 min-w-11" :class="logLevelClass(entry.level)">{{ entry.level }}</span>
+                <span class="text-[#a5b4fc] shrink-0">[{{ entry.scope }}]</span>
+                <span>{{ entry.message }}</span>
               </div>
             </div>
           </div>
@@ -667,229 +697,3 @@ async function submit(action: "save" | "check") {
     </div>
   </div>
 </template>
-
-<style scoped>
-.settings-layout {
-  max-width: 920px;
-  margin: 0 auto;
-  display: grid;
-  gap: 20px;
-}
-.settings-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
-}
-.subtitle {
-  margin-top: 4px;
-  font-size: 13px;
-}
-.feedback-text {
-  font-size: 12px;
-  color: var(--ok-ink);
-  font-weight: 500;
-}
-.settings-body {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
-}
-.settings-nav {
-  display: grid;
-  gap: 4px;
-}
-.settings-nav-item {
-  width: 100%;
-  text-align: left;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.settings-nav-item:hover {
-  background: var(--subtle);
-  color: var(--text);
-}
-.settings-nav-item[aria-current="page"] {
-  background: var(--accent-subtle);
-  color: var(--accent);
-  font-weight: 600;
-}
-.settings-content {
-  min-width: 0;
-}
-.tab-form {
-  display: grid;
-  gap: 16px;
-  max-width: 640px;
-}
-.field-grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.tool-item {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--subtle);
-}
-.label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.guide-link {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--accent);
-  text-decoration: none;
-}
-.guide-link:hover {
-  text-decoration: underline;
-}
-.model-links {
-  font-size: 12px;
-  font-weight: 400;
-}
-.is-err {
-  color: var(--stale-ink);
-}
-.shortcut-list {
-  display: grid;
-  border-top: 1px solid var(--border);
-}
-.shortcut-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-.shortcut-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-input.shortcut-input {
-  width: 180px;
-  max-width: 180px;
-  flex: 0 0 180px;
-  text-align: center;
-  cursor: pointer;
-}
-
-.glossary-section {
-  display: grid;
-  gap: 8px;
-}
-.glossary-title {
-  font-size: 12px;
-  font-weight: 500;
-}
-.glossary-list {
-  display: grid;
-  gap: 8px;
-}
-.glossary-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-}
-.glossary-arrow {
-  font-size: 12px;
-  user-select: none;
-}
-.glossary-empty {
-  font-size: 12px;
-  padding: 6px 0;
-}
-
-
-.logs-tab {
-  max-width: 100%;
-}
-.logs-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.log-dl {
-  text-decoration: none;
-}
-.log-path {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.log-viewer {
-  background: #18181b;
-  color: #e4e4e7;
-  border-radius: var(--radius);
-  padding: 12px;
-  font-size: 12px;
-  line-height: 1.55;
-  max-height: 440px;
-  overflow: auto;
-  display: grid;
-  gap: 4px;
-}
-.log-line {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.log-time {
-  color: #a1a1aa;
-  flex-shrink: 0;
-}
-.log-lv {
-  font-weight: 600;
-  flex-shrink: 0;
-  min-width: 44px;
-}
-.lv-info {
-  color: #93c5fd;
-}
-.lv-warn {
-  color: #fde047;
-}
-.lv-error {
-  color: #fda4af;
-}
-.log-scope {
-  color: #a5b4fc;
-  flex-shrink: 0;
-}
-
-@media (max-width: 720px) {
-  .settings-body {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  .settings-nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .settings-nav-item {
-    width: auto;
-  }
-  .field-grid-3 {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>

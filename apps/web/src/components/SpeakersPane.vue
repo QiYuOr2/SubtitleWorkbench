@@ -17,75 +17,83 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <section class="speakers-pane" aria-labelledby="speakers-heading">
-    <div class="section-heading">
-      <h2 id="speakers-heading" class="pane-title">角色与显示标识</h2>
-      <button class="btn outline sm" type="button" @click="emit('addSpeaker')">
+  <section class="grid gap-3" aria-labelledby="speakers-heading">
+    <div class="section-head">
+      <h2 id="speakers-heading" class="text-14px font-semibold">角色与显示标识</h2>
+      <button class="btn btn-outline btn-sm" type="button" @click="emit('addSpeaker')">
         <UiIcon name="Plus" /> 新增角色
       </button>
     </div>
 
-    <div class="toggles-group">
-      <label class="toggle-row">
+    <div class="grid border-y border-line divide-y divide-line">
+      <div class="flex items-center justify-between gap-2 py-2.5 text-12px text-ink">
         <span class="label-inline">
           在字幕前显示角色名
           <InfoTip text="开启后画面与导出的 ASS 会自动加上「中文名：」和「日文名：」前缀" />
         </span>
-        <input
-          type="checkbox"
-          :checked="props.style.show_speaker_prefix"
-          @change="
-            emit('updateStyle', {
-              show_speaker_prefix: ($event.target as HTMLInputElement).checked,
-            })
-          "
-        />
-      </label>
+        <button
+          type="button"
+          role="switch"
+          class="switch-track"
+          :aria-checked="props.style.show_speaker_prefix"
+          aria-label="在字幕前显示角色名"
+          @click="emit('updateStyle', { show_speaker_prefix: !props.style.show_speaker_prefix })"
+        >
+          <span class="switch-thumb" :class="{ 'translate-x-3': props.style.show_speaker_prefix }" />
+        </button>
+      </div>
 
-      <label class="toggle-row">
+      <div class="flex items-center justify-between gap-2 py-2.5 text-12px text-ink">
         <span class="label-inline">
           中文字幕颜色跟随角色专属色
           <InfoTip text="开启后按下方角色配置的颜色渲染中文主字幕，关闭则统一使用样式页颜色" />
         </span>
-        <input
-          type="checkbox"
-          :checked="props.style.use_speaker_color"
-          @change="
-            emit('updateStyle', {
-              use_speaker_color: ($event.target as HTMLInputElement).checked,
-            })
-          "
-        />
-      </label>
+        <button
+          type="button"
+          role="switch"
+          class="switch-track"
+          :aria-checked="props.style.use_speaker_color"
+          aria-label="中文字幕颜色跟随角色专属色"
+          @click="emit('updateStyle', { use_speaker_color: !props.style.use_speaker_color })"
+        >
+          <span class="switch-thumb" :class="{ 'translate-x-3': props.style.use_speaker_color }" />
+        </button>
+      </div>
     </div>
 
-    <div v-if="props.speakers.length" class="speaker-list">
-      <div v-for="sp in props.speakers" :key="sp.id" class="speaker-card">
+    <div v-if="props.speakers.length" class="grid gap-2">
+      <div
+        v-for="sp in props.speakers"
+        :key="sp.id"
+        class="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2.5 p-2.5 rounded-lg border border-line bg-subtle"
+      >
         <input
-          class="color-picker"
+          class="color-swatch-input size-7.5 p-0 border-0 bg-transparent cursor-pointer mb-0.5"
           type="color"
           :value="sp.color || '#93C5FD'"
           :aria-label="`${sp.zh_name || sp.id} 专属颜色`"
           @input="emit('updateSpeaker', sp.id, { color: ($event.target as HTMLInputElement).value }, false)"
         />
-        <label>
+        <label class="field-label">
           中文显示名
           <input
+            class="field-control"
             :value="sp.zh_name"
             placeholder="例如 角色A"
             @input="emit('updateSpeaker', sp.id, { zh_name: ($event.target as HTMLInputElement).value })"
           />
         </label>
-        <label>
+        <label class="field-label">
           日文显示名
           <input
+            class="field-control"
             :value="sp.ja_name"
             placeholder="留空则沿用中文名"
             @input="emit('updateSpeaker', sp.id, { ja_name: ($event.target as HTMLInputElement).value })"
           />
         </label>
         <button
-          class="btn ghost sm icon-button remove-btn"
+          class="btn btn-ghost btn-sm btn-icon-sm mb-0.5"
           type="button"
           aria-label="移除角色"
           title="移除角色"
@@ -96,76 +104,8 @@ const emit = defineEmits<{
       </div>
     </div>
 
-    <div v-else class="empty-speakers muted">
+    <div v-else class="bg-subtle rounded-lg px-3.5 py-5 text-center text-13px text-muted">
       暂无角色。点击右上角「新增角色」，或在设置中开启说话人分离后自动生成。
     </div>
   </section>
 </template>
-
-<style scoped>
-.speakers-pane {
-  display: grid;
-  gap: 12px;
-}
-.pane-title {
-  font-size: 14px;
-}
-.toggles-group {
-  display: grid;
-  gap: 8px;
-}
-.toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--subtle);
-  font-size: 12px;
-  font-weight: 400;
-}
-.toggle-row input {
-  width: 16px;
-  height: 16px;
-  min-height: 16px;
-  accent-color: var(--accent);
-}
-.speaker-list {
-  display: grid;
-  gap: 8px;
-}
-.speaker-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  background: var(--subtle);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 10px;
-}
-.color-picker {
-  width: 32px;
-  height: 34px;
-  min-height: 34px;
-  padding: 2px;
-  cursor: pointer;
-}
-.remove-btn {
-  margin-bottom: 2px;
-}
-.empty-speakers {
-  background: var(--subtle);
-  border-radius: var(--radius);
-  padding: 20px 14px;
-  text-align: center;
-  font-size: 13px;
-}
-@media (max-width: 640px) {
-  .speaker-card {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-}
-</style>

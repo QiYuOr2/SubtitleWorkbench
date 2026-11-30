@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="min-h-screen lg:h-screen flex flex-col">
     <ProjectHeader
       :projects="wb.projects.value"
       :project="wb.project.value"
@@ -124,15 +124,19 @@ onBeforeUnmount(() => {
       @export-ass="wb.exportASS"
     />
 
-    <div v-if="wb.activeJob.value" class="banner job-banner" role="status">
-      <div class="job-banner-row">
+    <div
+      v-if="wb.activeJob.value"
+      class="flex flex-col items-stretch gap-1.5 px-4 py-2 bg-accent-subtle text-accent border-b border-line text-13px"
+      role="status"
+    >
+      <div class="flex items-center gap-2">
         <UiIcon name="AudioLines" />
-        <span class="job-banner-msg">{{ wb.activeJob.value.message }}</span>
-        <span v-if="wb.activeJob.value.progress > 0" class="mono job-pct">
+        <span class="flex-1 min-w-0 break-words">{{ wb.activeJob.value.message }}</span>
+        <span v-if="wb.activeJob.value.progress > 0" class="tabular-nums text-12px font-semibold">
           {{ wb.activeJob.value.progress }}%
         </span>
         <button
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           type="button"
           :disabled="wb.activeJob.value.status === 'cancelling'"
           @click="wb.cancelActiveJob"
@@ -140,29 +144,42 @@ onBeforeUnmount(() => {
           取消
         </button>
       </div>
-      <div class="job-progress-track" aria-hidden="true">
+      <div class="h-1.25 rounded-full bg-accent/16 overflow-hidden" aria-hidden="true">
         <div
-          class="job-progress-fill"
-          :class="{ 'is-indeterminate': wb.activeJob.value.progress <= 0 }"
+          class="h-full rounded-full bg-accent transition-[width] duration-280 ease-out"
+          :class="{ 'w-32% animate-[job-slide_1.2s_ease-in-out_infinite]': wb.activeJob.value.progress <= 0 }"
           :style="wb.activeJob.value.progress > 0 ? { width: `${wb.activeJob.value.progress}%` } : undefined"
         />
       </div>
     </div>
 
-    <p v-if="wb.error.value" class="banner" role="alert">
+    <p
+      v-if="wb.error.value"
+      class="flex items-center gap-2 px-4 py-2 bg-subtle border-b border-line text-13px"
+      role="alert"
+    >
       <UiIcon name="CircleAlert" />{{ wb.error.value }}
-      <button v-if="!wb.online.value" class="btn outline sm" type="button" @click="wb.load">
+      <button v-if="!wb.online.value" class="btn btn-outline btn-sm" type="button" @click="wb.load">
         重试连接
       </button>
     </p>
-    <p v-if="wb.notice.value" class="banner notice" role="status">{{ wb.notice.value }}</p>
+    <p
+      v-if="wb.notice.value"
+      class="flex items-center gap-2 px-4 py-2 bg-accent-subtle text-accent border-b border-line text-13px"
+      role="status"
+    >
+      {{ wb.notice.value }}
+    </p>
 
-    <main v-if="wb.view.value === 'settings'" class="settings-shell">
+    <main v-if="wb.view.value === 'settings'" class="flex-1 overflow-y-auto px-8 py-6">
       <SettingsPane @close="toggleSettings" />
     </main>
 
     <template v-else-if="wb.project.value">
-      <main class="workspace-upper" :aria-busy="wb.busy.value">
+      <main
+        class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.12fr)_minmax(420px,1fr)]"
+        :aria-busy="wb.busy.value"
+      >
         <MediaPane
           ref="mediaPane"
           :key="`${wb.project.value.id}-${wb.mediaReloadKey.value}`"
@@ -175,9 +192,12 @@ onBeforeUnmount(() => {
           @generate-proxy="wb.startProxy"
         />
 
-        <fieldset class="right-pane" :disabled="wb.busy.value">
+        <fieldset
+          class="p-0 border-0 m-0 flex flex-col min-w-0 min-h-0 bg-white"
+          :disabled="wb.busy.value"
+        >
           <legend class="sr-only">字幕工作区</legend>
-          <div class="right-tabs-bar">
+          <div class="px-4 py-2.5 border-b border-line shrink-0">
             <div class="seg-tabs" role="group" aria-label="工作区面板">
               <button
                 class="seg-tab"
@@ -185,7 +205,7 @@ onBeforeUnmount(() => {
                 :aria-pressed="wb.panel.value === 'cues'"
                 @click="wb.panel.value = 'cues'"
               >
-                字幕 <span class="mono">{{ wb.project.value.cues.length }}</span>
+                字幕 <span class="tabular-nums">{{ wb.project.value.cues.length }}</span>
               </button>
               <button
                 class="seg-tab"
@@ -214,7 +234,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div class="right-body">
+          <div class="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 flex flex-col gap-3">
             <template v-if="wb.panel.value === 'cues'">
               <CueList
                 :cues="wb.orderedCues.value"
@@ -228,6 +248,7 @@ onBeforeUnmount(() => {
               <CueEditor
                 v-if="wb.selected.value"
                 :key="wb.selected.value.id"
+                :project-id="wb.project.value.id"
                 :cue="wb.selected.value"
                 :speakers="wb.project.value.speakers"
                 :has-prev="hasPrevCue"
@@ -294,15 +315,21 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <main v-else class="empty-shell">
-      <section v-if="wb.online.value" class="empty-projects" aria-labelledby="empty-heading">
-        <span class="empty-icon"><UiIcon name="Film" /></span>
-        <h2 id="empty-heading">还没有项目</h2>
-        <button class="btn primary" type="button" :disabled="wb.busy.value" @click="openNewProject">
+    <main v-else class="flex-1 overflow-y-auto px-8 py-6">
+      <section
+        v-if="wb.online.value"
+        class="min-h-90 flex flex-col items-center justify-center gap-2 bg-[#fafafa] rounded-xl border border-dashed border-field p-6 text-center"
+        aria-labelledby="empty-heading"
+      >
+        <span class="size-12 grid place-items-center rounded-lg bg-white border border-line mb-1 text-muted">
+          <UiIcon name="Film" />
+        </span>
+        <h2 id="empty-heading" class="text-18px font-semibold">还没有项目</h2>
+        <button class="btn btn-primary" type="button" :disabled="wb.busy.value" @click="openNewProject">
           <UiIcon name="Plus" /> 新建项目
         </button>
       </section>
-      <p v-else-if="wb.busy.value" class="muted" role="status">正在连接本地服务…</p>
+      <p v-else-if="wb.busy.value" class="text-muted" role="status">正在连接本地服务…</p>
     </main>
 
     <NewProjectDialog
@@ -313,108 +340,3 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
-
-<style scoped>
-.app-shell {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-.banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  background: var(--subtle);
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-.banner.notice,
-.banner.job-banner {
-  background: var(--accent-subtle);
-  color: var(--accent);
-}
-.banner.job-banner {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-}
-.job-banner-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.job-banner-msg {
-  flex: 1;
-  min-width: 0;
-}
-.job-pct {
-  font-size: 12px;
-  font-weight: 600;
-}
-.job-progress-track {
-  height: 5px;
-  border-radius: 999px;
-  background: rgb(76 80 161 / 0.16);
-  overflow: hidden;
-}
-.job-progress-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent);
-  transition: width 0.28s ease;
-}
-.job-progress-fill.is-indeterminate {
-  width: 32%;
-  animation: job-slide 1.2s ease-in-out infinite;
-}
-@keyframes job-slide {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(350%); }
-}
-.workspace-upper {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(420px, 1fr);
-}
-.right-pane {
-  padding: 0;
-  border: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: #fff;
-}
-.right-tabs-bar {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-.right-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.settings-shell,
-.empty-shell {
-  flex: 1;
-  overflow-y: auto;
-  padding: 24px 32px;
-}
-@media (max-width: 960px) {
-  .app-shell {
-    height: auto;
-    min-height: 100vh;
-  }
-  .workspace-upper {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>

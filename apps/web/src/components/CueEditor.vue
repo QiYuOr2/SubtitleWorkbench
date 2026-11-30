@@ -111,12 +111,12 @@ function confirmAll() {
 </script>
 
 <template>
-  <section class="cue-editor" aria-labelledby="edit-heading">
-    <div class="section-heading">
-      <h2 id="edit-heading" class="editor-title">编辑字幕</h2>
-      <div class="actions">
+  <section class="pt-1 grid gap-2.5" aria-labelledby="edit-heading">
+    <div class="section-head">
+      <h2 id="edit-heading" class="text-14px font-semibold">编辑字幕</h2>
+      <div class="actions-row">
         <button
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           type="button"
           :disabled="!hasPrev"
           :title="`上一句 (${formatShortcutLabel(prevShortcut)})`"
@@ -125,24 +125,24 @@ function confirmAll() {
           上一句
         </button>
         <button
-          class="btn outline sm"
+          class="btn btn-outline btn-sm"
           type="button"
           :disabled="!hasNext"
           :title="`下一句 (${formatShortcutLabel(nextShortcut)})`"
           @click="emit('next')"
         >
-          下一句 <span class="muted mono kbd-hint">{{ formatShortcutLabel(nextShortcut) }}</span>
+          下一句 <span class="text-muted tabular-nums text-11px">{{ formatShortcutLabel(nextShortcut) }}</span>
         </button>
         <button
-          class="btn outline sm"
-          :class="{ active: cue.locked }"
+          class="btn btn-outline btn-sm"
+          :class="{ 'btn-active': cue.locked }"
           type="button"
           @click="emit('update', { locked: !cue.locked })"
         >
           {{ cue.locked ? "取消锁定时间" : "锁定时间" }}
         </button>
         <button
-          class="btn ghost sm icon-button"
+          class="btn btn-ghost btn-sm btn-icon-sm"
           type="button"
           aria-label="移除所选字幕"
           title="移除所选字幕"
@@ -153,18 +153,24 @@ function confirmAll() {
       </div>
     </div>
 
-    <label>
+    <label class="field-label">
       <span class="label-inline">译文 <InfoTip text="中文主字幕" /></span>
-      <textarea rows="2" :value="cue.target_text" @input="updateText('target_text', $event)" />
+      <textarea
+        class="field-control resize-y"
+        rows="2"
+        :value="cue.target_text"
+        @input="updateText('target_text', $event)"
+      />
     </label>
-    <div class="source-field">
-      <div class="source-head">
-        <span class="label-inline field-label">
+
+    <div class="grid gap-1">
+      <div class="section-head">
+        <span class="label-inline text-12px font-medium text-ink">
           原文
           <InfoTip text="日文副字幕；修改原文后未同步修改的译文将自动标为「可能过期」" />
         </span>
         <button
-          class="confirm-all-link"
+          class="border-0 bg-transparent px-1 py-0.5 rounded text-12px font-medium text-accent cursor-pointer hover:not-disabled:bg-accent-subtle disabled:text-muted disabled:opacity-45 disabled:cursor-default"
           type="button"
           :disabled="retranscribing"
           @click="runRetranscribe"
@@ -172,22 +178,39 @@ function confirmAll() {
           {{ retranscribing ? "重识别中…" : "局部重识别" }}
         </button>
       </div>
-      <textarea rows="2" :value="cue.source_text" @input="updateText('source_text', $event)" />
-      <div v-if="candidateText" class="candidate-bar">
-        <span class="candidate-text">候选：{{ candidateText }}</span>
-        <div class="actions">
-          <button class="confirm-all-link" type="button" @click="applyCandidate">采用</button>
-          <button class="confirm-all-link muted" type="button" @click="candidateText = ''">忽略</button>
+      <textarea
+        class="field-control resize-y"
+        rows="2"
+        :value="cue.source_text"
+        @input="updateText('source_text', $event)"
+      />
+      <div v-if="candidateText" class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-6px bg-accent-subtle text-12px">
+        <span class="text-ink break-words">候选：{{ candidateText }}</span>
+        <div class="actions-row shrink-0">
+          <button
+            class="border-0 bg-transparent px-1 py-0.5 rounded text-12px font-medium text-accent cursor-pointer hover:bg-white/60"
+            type="button"
+            @click="applyCandidate"
+          >
+            采用
+          </button>
+          <button
+            class="border-0 bg-transparent px-1 py-0.5 rounded text-12px font-medium text-muted cursor-pointer hover:bg-white/60"
+            type="button"
+            @click="candidateText = ''"
+          >
+            忽略
+          </button>
         </div>
       </div>
-      <p v-if="retranscribeError" class="stale-dot">{{ retranscribeError }}</p>
+      <p v-if="retranscribeError" class="text-11px text-stale-ink font-medium">{{ retranscribeError }}</p>
     </div>
 
-    <div class="timing-grid">
-      <label v-for="field in timing" :key="field.key">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <label v-for="field in timing" :key="field.key" class="field-label">
         {{ field.label }}（ms）
         <input
-          class="mono"
+          class="field-control tabular-nums"
           type="number"
           min="0"
           step="1"
@@ -197,9 +220,9 @@ function confirmAll() {
       </label>
     </div>
 
-    <label>
+    <label class="field-label">
       角色
-      <select :value="cue.speaker" @change="updateText('speaker', $event)">
+      <select class="field-control" :value="cue.speaker" @change="updateText('speaker', $event)">
         <option value="">未指定</option>
         <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
           {{ sp.zh_name || sp.id
@@ -214,11 +237,11 @@ function confirmAll() {
       </select>
     </label>
 
-    <div class="review-section">
-      <div class="review-head">
-        <span class="review-title">审核确认</span>
+    <div class="grid gap-1.5 pt-0.5">
+      <div class="section-head">
+        <span class="text-12px font-medium text-muted">审核确认</span>
         <button
-          class="confirm-all-link"
+          class="border-0 bg-transparent px-1 py-0.5 rounded text-12px font-medium text-accent cursor-pointer hover:not-disabled:bg-accent-subtle disabled:text-muted disabled:opacity-45 disabled:cursor-default"
           type="button"
           :disabled="
             cue.review.source === 'confirmed' &&
@@ -230,28 +253,28 @@ function confirmAll() {
           全部确认
         </button>
       </div>
-      <div class="review-row">
-        <div v-for="field in reviewsByField" :key="field.key" class="review-item">
+      <div class="flex items-center flex-wrap gap-4.5 min-h-8">
+        <div v-for="field in reviewsByField" :key="field.key" class="inline-flex items-center gap-1.75">
           <button
             type="button"
             role="switch"
-            class="switch-btn"
+            class="switch-track"
             :aria-checked="cue.review[field.key] === 'confirmed'"
             :aria-label="`${field.label}审核已确认`"
             @click="toggleReview(field.key)"
           >
-            <span class="switch-thumb" />
+            <span class="switch-thumb" :class="{ 'translate-x-3': cue.review[field.key] === 'confirmed' }" />
           </button>
           <span
-            class="review-label"
-            :class="{ 'is-confirmed': cue.review[field.key] === 'confirmed' }"
+            class="text-13px cursor-pointer select-none"
+            :class="cue.review[field.key] === 'confirmed' ? 'text-ink font-medium' : 'text-muted'"
             @click="toggleReview(field.key)"
           >
             {{ field.label }}
           </span>
           <span
             v-if="cue.review[field.key] === 'stale'"
-            class="stale-dot"
+            class="text-11px text-stale-ink font-medium"
             title="原文已修改，译文可能过期"
           >
             过期
@@ -261,144 +284,3 @@ function confirmAll() {
     </div>
   </section>
 </template>
-
-<style scoped>
-.cue-editor {
-  padding-top: 4px;
-  display: grid;
-  gap: 10px;
-}
-.editor-title {
-  font-size: 14px;
-}
-.kbd-hint {
-  font-size: 11px;
-}
-.source-field {
-  display: grid;
-  gap: 4px;
-}
-.source-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.field-label {
-  font-size: 12px;
-  font-weight: 500;
-}
-.candidate-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--accent-subtle);
-  font-size: 12px;
-}
-.candidate-text {
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-.timing-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-.review-section {
-  display: grid;
-  gap: 6px;
-  padding-top: 2px;
-}
-.review-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.review-title {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.confirm-all-link {
-  border: 0;
-  background: transparent;
-  padding: 2px 4px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--accent);
-  cursor: pointer;
-}
-.confirm-all-link:hover:not(:disabled) {
-  background: var(--accent-subtle);
-}
-.confirm-all-link:disabled {
-  color: var(--muted);
-  opacity: 0.45;
-  cursor: default;
-}
-.review-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 18px;
-  min-height: 32px;
-}
-.review-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.review-label {
-  font-size: 13px;
-  color: var(--muted);
-  cursor: pointer;
-  user-select: none;
-}
-.review-label.is-confirmed {
-  color: var(--text);
-  font-weight: 500;
-}
-.stale-dot {
-  font-size: 11px;
-  color: var(--stale-ink);
-  font-weight: 500;
-}
-.switch-btn {
-  position: relative;
-  width: 30px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: #d5d5d8;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 0.15s ease;
-}
-.switch-btn[aria-checked="true"] {
-  background: var(--accent);
-}
-.switch-thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
-  transition: transform 0.15s ease;
-}
-.switch-btn[aria-checked="true"] .switch-thumb {
-  transform: translateX(12px);
-}
-@media (max-width: 640px) {
-  .timing-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-</style>
