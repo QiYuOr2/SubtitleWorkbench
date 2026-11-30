@@ -48,7 +48,7 @@ function percent(ms: number) {
 
 function handleTrackClick(event: MouseEvent) {
   const target = event.target as HTMLElement;
-  if (target.closest("[data-cue-bar]")) return;
+  if (target.closest("[data-cue-bar]") || target.closest("button")) return;
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
   emit("seek", Math.round(ratio * safeDuration.value));
@@ -153,7 +153,7 @@ function onBarPointerUp() {
           </button>
         </div>
         <span class="muted mono drag-hint">
-          {{ dragLabel || "可拖动字幕块平移，或拖拽左右边缘调整时长" }}
+          {{ dragLabel || "可在显示区间拖动字幕块平移，或拖拽左右边缘调整时长" }}
         </span>
       </div>
 
@@ -188,34 +188,20 @@ function onBarPointerUp() {
       <div class="lane-row">
         <span class="lane-label">语音区间</span>
         <div class="lane-track" @click="handleTrackClick">
-          <div
+          <button
             v-for="cue in cues"
             v-show="cue.speech_start_ms < safeDuration"
             :key="`sp-${cue.id}`"
-            role="button"
-            tabindex="0"
-            data-cue-bar
+            type="button"
             class="cue-bar speech"
             :class="{ 'is-selected': cue.id === selectedID }"
             :style="{
               left: percent(cue.speech_start_ms),
               right: percent(safeDuration - cue.speech_end_ms),
             }"
-            :title="cue.source_text || timecode(cue.speech_start_ms)"
-            @pointerdown="onBarPointerDown(cue, 'speech', 'move', $event)"
-            @pointermove="onBarPointerMove"
-            @pointerup="onBarPointerUp"
-            @keydown.enter.prevent="emit('select', cue.id)"
-          >
-            <span
-              class="cue-handle left"
-              @pointerdown.stop="onBarPointerDown(cue, 'speech', 'start', $event)"
-            />
-            <span
-              class="cue-handle right"
-              @pointerdown.stop="onBarPointerDown(cue, 'speech', 'end', $event)"
-            />
-          </div>
+            :title="`语音基准（只读）：${cue.source_text || timecode(cue.speech_start_ms)}`"
+            @click.stop="emit('select', cue.id)"
+          />
           <div class="playhead" :style="{ left: percent(currentTime) }" aria-hidden="true" />
         </div>
       </div>
@@ -325,6 +311,7 @@ function onBarPointerUp() {
 .cue-bar.speech {
   background: #ececef;
   border-color: #d4d4d8;
+  cursor: pointer;
 }
 .cue-bar.is-selected {
   background: var(--accent);
