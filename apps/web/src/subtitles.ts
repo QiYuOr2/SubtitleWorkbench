@@ -1,4 +1,4 @@
-import type { Cue, ReviewState, SubtitleStyle } from "./api";
+import type { Cue, ReviewState, SpeakerProfile, SubtitleStyle } from "./api";
 
 export const reviews: Record<ReviewState, string> = {
   pending: "待复核",
@@ -45,6 +45,8 @@ export function normalizeStyle(style?: Partial<SubtitleStyle>): SubtitleStyle {
     outline_width: style?.outline_width ?? 2,
     safe_margin_pct: style?.safe_margin_pct ?? 5,
     strip_trailing_period: Boolean(style?.strip_trailing_period),
+    show_speaker_prefix: Boolean(style?.show_speaker_prefix),
+    use_speaker_color: Boolean(style?.use_speaker_color),
   };
 }
 
@@ -159,4 +161,26 @@ export function parseCues(text: string): Cue[] {
     }
     return cue;
   });
+}
+
+export const SPEAKER_PALETTE = [
+  "#93C5FD",
+  "#FDA4AF",
+  "#86EFAC",
+  "#FDE047",
+  "#C4B5FD",
+  "#FDBA74",
+] as const;
+
+export function resolveSpeaker(
+  speakers: SpeakerProfile[] | undefined,
+  speakerKey: string,
+): { zhName: string; jaName: string; color?: string } {
+  const key = speakerKey.trim();
+  if (!key) return { zhName: "", jaName: "" };
+  const found = speakers?.find((item) => item.id === key);
+  if (!found) return { zhName: key, jaName: key };
+  const zh = found.zh_name.trim() || found.id;
+  const ja = found.ja_name.trim() || zh;
+  return { zhName: zh, jaName: ja, color: found.color || undefined };
 }

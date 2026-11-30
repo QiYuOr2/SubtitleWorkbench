@@ -52,15 +52,25 @@ type style struct {
 	OutlineWidth        int    `json:"outline_width"`
 	SafeMarginPct       int    `json:"safe_margin_pct"`
 	StripTrailingPeriod bool   `json:"strip_trailing_period"`
+	ShowSpeakerPrefix   bool   `json:"show_speaker_prefix"`
+	UseSpeakerColor     bool   `json:"use_speaker_color"`
+}
+
+type speakerProfile struct {
+	ID     string `json:"id"`
+	ZhName string `json:"zh_name"`
+	JaName string `json:"ja_name"`
+	Color  string `json:"color"`
 }
 
 type project struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Media    media  `json:"media"`
-	Revision int    `json:"revision"`
-	Cues     []cue  `json:"cues"`
-	Style    style  `json:"style"`
+	ID       string           `json:"id"`
+	Name     string           `json:"name"`
+	Media    media            `json:"media"`
+	Revision int              `json:"revision"`
+	Cues     []cue            `json:"cues"`
+	Speakers []speakerProfile `json:"speakers"`
+	Style    style            `json:"style"`
 }
 
 type settings struct {
@@ -73,6 +83,7 @@ type settings struct {
 	ASRLanguage    string `json:"asr_language"`
 	ASRDevice      string `json:"asr_device"`
 	ASRComputeType string `json:"asr_compute_type"`
+	ASRDiarize     string `json:"asr_diarize"`
 }
 
 type export struct {
@@ -106,6 +117,9 @@ func normalizeSettings(s *settings) {
 	}
 	if s.ASRComputeType == "" {
 		s.ASRComputeType = "int8"
+	}
+	if s.ASRDiarize != "pyannote_v3.1" && s.ASRDiarize != "reverb_v1" {
+		s.ASRDiarize = ""
 	}
 }
 
@@ -154,6 +168,9 @@ func normalizeStyle(s *style) {
 func normalizeProject(item *project) {
 	if item.Cues == nil {
 		item.Cues = []cue{}
+	}
+	if item.Speakers == nil {
+		item.Speakers = []speakerProfile{}
 	}
 	normalizeStyle(&item.Style)
 }
@@ -387,7 +404,7 @@ func (s store) download(id string) (string, []byte, error) {
 	return name, data, err
 }
 
-func validateEdit(cues []cue, layout *style) error {
+func validateEdit(cues []cue, layout *style, speakers []speakerProfile) error {
 	if cues == nil || len(cues) > 10000 {
 		return errors.New("字幕须为数组，最多 10,000 条")
 	}
@@ -427,6 +444,19 @@ func validateEdit(cues []cue, layout *style) error {
 			if state != "pending" && state != "confirmed" && state != "stale" {
 				return fmt.Errorf("第 %d 条字幕的审核状态无效", index+1)
 			}
+		}
+	}
+	seenSpeakers := make(map[string]bool, len(speakers))
+	for index, sp := range speakers {
+		if strings.TrimSpace(sp.ID) == "" || len(sp.ID) > 120 || seenSpeakers[sp.ID] {
+			return fmt.Errorf("第 %d 个角色的 ID 为空、过长或重复", index+1)
+		}
+		seenSpeakers[sp.ID] = true
+		if len(sp.ZhName) > 120 || len(sp.JaName) > 120 {
+			return fmt.Errorf("第 %d 个角色的名称过长", index+1)
+		}
+		if sp.Color != "" && !isHexColor(sp.Color) {
+			return fmt.Errorf("第 %d 个角色的颜色格式无效", index+1)
 		}
 	}
 	return nil

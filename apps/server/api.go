@@ -167,7 +167,7 @@ func (a api) create(w http.ResponseWriter, r *http.Request) {
 			name = info.Name
 		}
 	}
-	item := project{ID: randomID(), Name: name, Media: info, Revision: 1, Cues: []cue{}, Style: defaultStyle(info.Height)}
+	item := project{ID: randomID(), Name: name, Media: info, Revision: 1, Cues: []cue{}, Speakers: []speakerProfile{}, Style: defaultStyle(info.Height)}
 	if err := a.store.create(item, path); err != nil {
 		internal(w, err)
 		return
@@ -190,14 +190,15 @@ func conflict(w http.ResponseWriter) {
 
 func (a api) edit(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Revision int   `json:"revision"`
-		Cues     []cue `json:"cues"`
-		Style    style `json:"style"`
+		Revision int              `json:"revision"`
+		Cues     []cue            `json:"cues"`
+		Speakers []speakerProfile `json:"speakers"`
+		Style    style            `json:"style"`
 	}
 	if !readJSON(w, r, &input) {
 		return
 	}
-	if err := validateEdit(input.Cues, &input.Style); err != nil {
+	if err := validateEdit(input.Cues, &input.Style, input.Speakers); err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -222,6 +223,9 @@ func (a api) edit(w http.ResponseWriter, r *http.Request) {
 	}
 	item.Revision++
 	item.Cues, item.Style = input.Cues, input.Style
+	if input.Speakers != nil {
+		item.Speakers = input.Speakers
+	}
 	updated, err := a.store.update(item)
 	if err != nil {
 		internal(w, err)

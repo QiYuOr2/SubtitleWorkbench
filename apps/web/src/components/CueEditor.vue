@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Cue, ReviewState } from "../api";
+import type { Cue, ReviewState, SpeakerProfile } from "../api";
 import { reviews } from "../subtitles";
 import UiIcon from "../UiIcon.vue";
 import { formatShortcutLabel } from "../shortcuts";
@@ -7,6 +7,7 @@ import InfoTip from "./InfoTip.vue";
 
 const props = defineProps<{
   cue: Cue;
+  speakers: SpeakerProfile[];
   hasPrev: boolean;
   hasNext: boolean;
   prevShortcut: string;
@@ -137,7 +138,18 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
     <div class="field-grid">
       <label>
         角色
-        <input :value="cue.speaker" @input="updateText('speaker', $event)" />
+        <select :value="cue.speaker" @change="updateText('speaker', $event)">
+          <option value="">未指定</option>
+          <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
+            {{ sp.zh_name || sp.id }}{{ sp.ja_name && sp.ja_name !== sp.zh_name ? ` / ${sp.ja_name}` : "" }}
+          </option>
+          <option
+            v-if="cue.speaker && !speakers.some((sp) => sp.id === cue.speaker)"
+            :value="cue.speaker"
+          >
+            {{ cue.speaker }}
+          </option>
+        </select>
       </label>
       <label v-for="field in reviewsByField" :key="field.key">
         {{ field.label }}

@@ -37,6 +37,15 @@ export interface SubtitleStyle {
   outline_width: number;
   safe_margin_pct: number;
   strip_trailing_period: boolean;
+  show_speaker_prefix: boolean;
+  use_speaker_color: boolean;
+}
+
+export interface SpeakerProfile {
+  id: string;
+  zh_name: string;
+  ja_name: string;
+  color: string;
 }
 
 export interface ProjectSummary {
@@ -48,6 +57,7 @@ export interface ProjectSummary {
 export interface Project extends ProjectSummary {
   media: Media;
   cues: Cue[];
+  speakers: SpeakerProfile[];
   style: SubtitleStyle;
 }
 
@@ -70,6 +80,7 @@ export interface Settings {
   asr_language: string;
   asr_device: string;
   asr_compute_type: string;
+  asr_diarize: string;
 }
 
 export interface ToolStatus {
@@ -128,8 +139,8 @@ export const api = {
   project: (id: string) => request<Project>("/projects/" + id),
   create: (name: string, media_path: string) =>
     request<Project>("/projects", "POST", { name, media_path }),
-  save: ({ id, revision, cues, style }: Project) =>
-    request<Project>("/projects/" + id, "PUT", { revision, cues, style }),
+  save: ({ id, revision, cues, speakers, style }: Project) =>
+    request<Project>("/projects/" + id, "PUT", { revision, cues, speakers, style }),
   exports: (id: string) => request<Export[]>(`/projects/${id}/exports`),
   export: ({ id, revision }: Project) =>
     request<Export>(`/projects/${id}/exports`, "POST", { revision }),

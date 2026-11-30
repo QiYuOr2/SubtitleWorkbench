@@ -6,6 +6,7 @@ import {
   type Job,
   type Project,
   type ProjectSummary,
+  type SpeakerProfile,
   type SubtitleStyle,
 } from "../api";
 import {
@@ -13,11 +14,13 @@ import {
   emptyCue,
   normalizeStyle,
   parseCues,
+  SPEAKER_PALETTE,
   type TimingMode,
 } from "../subtitles";
 
 interface Snapshot {
   cues: Cue[];
+  speakers: SpeakerProfile[];
   style: SubtitleStyle;
 }
 
@@ -27,6 +30,7 @@ const ACTIVE_STATUSES = new Set(["queued", "running", "validating", "cancelling"
 function cloneSnapshot(project: Project): Snapshot {
   return {
     cues: project.cues.map((cue) => ({ ...cue, review: { ...cue.review } })),
+    speakers: (project.speakers ?? []).map((sp) => ({ ...sp })),
     style: { ...project.style },
   };
 }
@@ -38,7 +42,7 @@ export function useWorkbench() {
   const jobs = ref<Job[]>([]);
   const selectedID = ref("");
   const view = ref<"project" | "settings">("project");
-  const panel = ref<"cues" | "style" | "exports">("cues");
+  const panel = ref<"cues" | "style" | "speakers" | "exports">("cues");
   const timingMode = ref<TimingMode>("short");
   const busy = ref(false);
   const online = ref(false);
@@ -123,6 +127,7 @@ export function useWorkbench() {
     redoStack.value.push(cloneSnapshot(project.value));
     const prev = undoStack.value.pop()!;
     project.value.cues = prev.cues;
+    project.value.speakers = prev.speakers;
     project.value.style = prev.style;
     dirty.value = true;
   }
@@ -132,6 +137,7 @@ export function useWorkbench() {
     undoStack.value.push(cloneSnapshot(project.value));
     const next = redoStack.value.pop()!;
     project.value.cues = next.cues;
+    project.value.speakers = next.speakers;
     project.value.style = next.style;
     dirty.value = true;
   }
@@ -157,6 +163,7 @@ export function useWorkbench() {
   function applyProject(item: Project, records: Export[], projectJobs: Job[]) {
     stopPolling();
     item.style = normalizeStyle(item.style);
+    item.speakers ??= [];
     project.value = item;
     exports.value = records;
     jobs.value = projectJobs;
@@ -231,6 +238,34 @@ export function useWorkbench() {
       review: patch.review ? { ...current.review, ...patch.review } : { ...current.review },
     };
     project.value.cues[index] = next;
+  }
+
+  function addSpeaker() {
+    if (!project.value) return;
+    recordHistory();
+    project.value.speakers ??= [];
+    const idx = project.value.speakers.length + 1;
+    project.value.speakers.push({
+      id: `speaker_${Date.now().toString(36)}`,
+      zh_name: `角色${idx}`,
+      ja_name: "",
+      color: SPEAKER_PALETTE[(idx - 1) % SPEAKER_PALETTE.length],
+    });
+  }
+
+  function updateSpeaker(id: string, patch: Partial<SpeakerProfile>, trackHistory = true) {
+    if (!project.value) return;
+    const idx = (project.value.speakers ?? []).findIndex((sp) => sp.id === id);
+    if (idx < 0) return;
+    if (trackHistory) recordHistory();
+    else dirty.value = true;
+    project.value.speakers[idx] = { ...project.value.speakers[idx], ...patch };
+  }
+
+  function removeSpeaker(id: string) {
+    if (!project.value) return;
+    recordHistory();
+    project.value.speakers = (project.value.speakers ?? []).filter((sp) => sp.id !== id);
   }
 
   function updateStyle(patch: Partial<SubtitleStyle>, trackHistory = true) {
@@ -419,6 +454,9 @@ export function useWorkbench() {
     selectProject,
     createProject,
     updateCue,
+    addSpeaker,
+    updateSpeaker,
+    removeSpeaker,
     updateStyle,
     addCue,
     removeSelectedCue,

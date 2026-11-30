@@ -63,6 +63,10 @@ func compileASS(item project) string {
 	fmt.Fprintf(&ass, "Style: Target,%s,%d,%s,&H00FFFFFF,&H00000000,%s,0,0,0,0,100,100,0,0,1,%d,0,2,%d,%d,0,1\n",
 		targetFont, item.Style.TargetSize, targetColor, backColor, item.Style.OutlineWidth, marginX, marginX)
 	ass.WriteString("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+	speakerByKey := make(map[string]speakerProfile, len(item.Speakers))
+	for _, sp := range item.Speakers {
+		speakerByKey[sp.ID] = sp
+	}
 	anchor := height * item.Style.BottomAnchor / 100
 	for _, cue := range ordered {
 		start, end := quantizeCentiseconds(cue.DisplayStart), quantizeCentiseconds(cue.DisplayEnd)
@@ -74,13 +78,38 @@ func compileASS(item project) string {
 		if source == "" && target == "" {
 			continue
 		}
+		sp, hasProfile := speakerByKey[cue.Speaker]
+		zhSpeaker := strings.TrimSpace(cue.Speaker)
+		jaSpeaker := zhSpeaker
+		if hasProfile {
+			if strings.TrimSpace(sp.ZhName) != "" {
+				zhSpeaker = strings.TrimSpace(sp.ZhName)
+			}
+			if strings.TrimSpace(sp.JaName) != "" {
+				jaSpeaker = strings.TrimSpace(sp.JaName)
+			} else {
+				jaSpeaker = zhSpeaker
+			}
+		}
+		if item.Style.ShowSpeakerPrefix {
+			if target != "" && zhSpeaker != "" {
+				target = assText(zhSpeaker, false) + "：" + target
+			}
+			if source != "" && jaSpeaker != "" {
+				source = assText(jaSpeaker, false) + "：" + source
+			}
+		}
+		cueTargetColor := targetColor
+		if item.Style.UseSpeakerColor && hasProfile && isHexColor(sp.Color) {
+			cueTargetColor = hexToASSColor(sp.Color)
+		}
 		sourcePart := ""
 		if source != "" {
 			sourcePart = fmt.Sprintf(`{\fn%s\fs%d\c%s}%s`, sourceFont, item.Style.SourceSize, sourceColor, source)
 		}
 		targetPart := target
-		if targetPart != "" && item.Style.Order == "ja-top" {
-			targetPart = fmt.Sprintf(`{\fn%s\fs%d\c%s}%s`, targetFont, item.Style.TargetSize, targetColor, target)
+		if targetPart != "" && (item.Style.Order == "ja-top" || cueTargetColor != targetColor) {
+			targetPart = fmt.Sprintf(`{\fn%s\fs%d\c%s}%s`, targetFont, item.Style.TargetSize, cueTargetColor, target)
 		}
 		var text string
 		switch {
@@ -95,7 +124,7 @@ func compileASS(item project) string {
 		default:
 			text = sourcePart
 		}
-		name := strings.NewReplacer(",", "，", "\n", " ", "\r", " ").Replace(cue.Speaker)
+		name := strings.NewReplacer(",", "，", "\n", " ", "\r", " ").Replace(zhSpeaker)
 		fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Target,%s,0,0,0,,{\\pos(%d,%d)}%s\n",
 			assTime(start), assTime(end), name, width/2, anchor, text)
 	}

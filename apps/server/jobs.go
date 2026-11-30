@@ -243,6 +243,9 @@ func (r *jobRunner) runJob(jobID string) {
 		if cfg.ASRLanguage != "" && cfg.ASRLanguage != "auto" {
 			args = append(args, "--language", cfg.ASRLanguage)
 		}
+		if cfg.ASRDiarize != "" {
+			args = append(args, "--diarize", cfg.ASRDiarize)
+		}
 		out, err = exec.CommandContext(ctx, xxlPath, args...).CombinedOutput()
 		appendLog(string(out))
 		if err != nil {
@@ -272,6 +275,7 @@ func (r *jobRunner) runJob(jobID string) {
 		return
 	}
 	latestProj.Cues = mergeTranscribedCues(latestProj.Cues, generated)
+	latestProj.Speakers = mergeDiscoveredSpeakers(latestProj.Speakers, generated)
 	latestProj.Revision++
 	updated, err := r.store.update(latestProj)
 	if err != nil || !updated {
@@ -284,9 +288,10 @@ func (r *jobRunner) runJob(jobID string) {
 func parseASRSegments(data []byte, maxDurationMS int64) ([]cue, error) {
 	var payload struct {
 		Segments []struct {
-			Start float64 `json:"start"`
-			End   float64 `json:"end"`
-			Text  string  `json:"text"`
+			Start   float64 `json:"start"`
+			End     float64 `json:"end"`
+			Text    string  `json:"text"`
+			Speaker string  `json:"speaker"`
 		} `json:"segments"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
@@ -314,7 +319,7 @@ func parseASRSegments(data []byte, maxDurationMS int64) ([]cue, error) {
 			DisplayEnd:   endMS,
 			Source:       text,
 			Target:       "",
-			Speaker:      "",
+			Speaker:      strings.TrimSpace(seg.Speaker),
 			Locked:       false,
 			Review:       review{Source: "pending", Translation: "pending", Speaker: "pending"},
 		})
@@ -380,4 +385,27 @@ func resolveXXLModelArgs(configured string) (modelDir string, modelName string, 
 		modelName = base
 	}
 	return modelDir, modelName, nil
+}
+
+func mergeDiscoveredSpeakers(existing []speakerProfile, generated []cue) []speakerProfile {
+	palette := []string{"#93C5FD", "#FDA4AF", "#86EFAC", "#FDE047", "#C4B5FD", "#FDBA74"}
+	seen := make(map[string]bool, len(existing))
+	out := slices.Clone(existing)
+	for _, sp := range out {
+		seen[sp.ID] = true
+	}
+	for _, item := range generated {
+		id := strings.TrimSpace(item.Speaker)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, speakerProfile{
+			ID:     id,
+			ZhName: id,
+			JaName: id,
+			Color:  palette[len(out)%len(palette)],
+		})
+	}
+	return out
 }

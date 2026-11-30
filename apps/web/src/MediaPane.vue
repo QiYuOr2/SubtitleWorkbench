@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { Project } from "./api";
-import { formatSubtitleText, timecode } from "./subtitles";
+import { formatSubtitleText, resolveSpeaker, timecode } from "./subtitles";
 import UiIcon from "./UiIcon.vue";
 
 const props = defineProps<{ project: Project; selectedID: string }>();
@@ -37,6 +37,10 @@ const videoStyle = computed(() => {
   return { aspectRatio: ratio, maxWidth: `${Math.round(460 * ratio)}px` };
 });
 
+const activeSpeaker = computed(() =>
+  active.value ? resolveSpeaker(props.project.speakers, active.value.speaker) : { zhName: "", jaName: "" },
+);
+
 const captionBoxStyle = computed(() => {
   const layout = props.project.style;
   const width = props.project.media.width || 1920;
@@ -44,6 +48,10 @@ const captionBoxStyle = computed(() => {
     layout.outline_width > 0
       ? `0 1px ${layout.outline_width + 2}px #000, 0 0 ${layout.outline_width + 1}px #000`
       : "none";
+  const resolvedTargetColor =
+    layout.use_speaker_color && activeSpeaker.value.color
+      ? activeSpeaker.value.color
+      : layout.target_color;
   return {
     bottom: `${100 - layout.bottom_anchor}%`,
     left: `${layout.safe_margin_pct}%`,
@@ -53,22 +61,28 @@ const captionBoxStyle = computed(() => {
     "--source-size": `${(layout.source_size / width) * 100}cqw`,
     "--target-font": `"${layout.target_font}", "Microsoft YaHei UI", sans-serif`,
     "--source-font": `"${layout.source_font}", "Yu Gothic UI", sans-serif`,
-    "--target-color": layout.target_color,
+    "--target-color": resolvedTargetColor,
     "--source-color": layout.source_color,
     "--caption-shadow": shadow,
   };
 });
 
-const activeTargetText = computed(() =>
-  active.value
-    ? formatSubtitleText(active.value.target_text, props.project.style.strip_trailing_period)
-    : "",
-);
-const activeSourceText = computed(() =>
-  active.value
-    ? formatSubtitleText(active.value.source_text, props.project.style.strip_trailing_period)
-    : "",
-);
+const activeTargetText = computed(() => {
+  if (!active.value) return "";
+  const body = formatSubtitleText(active.value.target_text, props.project.style.strip_trailing_period);
+  if (!body) return "";
+  return props.project.style.show_speaker_prefix && activeSpeaker.value.zhName
+    ? `${activeSpeaker.value.zhName}：${body}`
+    : body;
+});
+const activeSourceText = computed(() => {
+  if (!active.value) return "";
+  const body = formatSubtitleText(active.value.source_text, props.project.style.strip_trailing_period);
+  if (!body) return "";
+  return props.project.style.show_speaker_prefix && activeSpeaker.value.jaName
+    ? `${activeSpeaker.value.jaName}：${body}`
+    : body;
+});
 
 function updateTime() {
   const ms = Math.round((player.value?.currentTime ?? 0) * 1000);

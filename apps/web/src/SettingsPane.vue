@@ -260,6 +260,18 @@ async function submit(action: "save" | "check") {
       </div>
 
 
+      <label v-if="settings.asr_engine === 'faster-whisper-xxl'">
+        <span class="label-inline">
+          说话人分离
+          <InfoTip text="开启后 Faster-Whisper-XXL 会自动标记 SPEAKER_00 等匿名角色，并汇总到项目「角色」页供一键重命名（需对应分离模型支持）" />
+        </span>
+        <select v-model="settings.asr_diarize" :disabled="busy">
+          <option value="">关闭（仅识别台词，角色人工标注）</option>
+          <option value="pyannote_v3.1">开启 · pyannote_v3.1</option>
+          <option value="reverb_v1">开启 · reverb_v1</option>
+        </select>
+      </label>
+
       <h2 class="section-gap">校对快捷键</h2>
       <div class="field-grid">
         <label>

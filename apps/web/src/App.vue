@@ -5,6 +5,7 @@ import CueList from "./components/CueList.vue";
 import ExportPane from "./components/ExportPane.vue";
 import NewProjectDialog from "./components/NewProjectDialog.vue";
 import ProjectHeader from "./components/ProjectHeader.vue";
+import SpeakersPane from "./components/SpeakersPane.vue";
 import StylePane from "./components/StylePane.vue";
 import TimelineDock from "./components/TimelineDock.vue";
 import { useWorkbench } from "./composables/useWorkbench";
@@ -181,6 +182,14 @@ onBeforeUnmount(() => {
               <button
                 class="seg-tab"
                 type="button"
+                :aria-pressed="wb.panel.value === 'speakers'"
+                @click="wb.panel.value = 'speakers'"
+              >
+                角色
+              </button>
+              <button
+                class="seg-tab"
+                type="button"
                 :aria-pressed="wb.panel.value === 'exports'"
                 @click="wb.panel.value = 'exports'"
               >
@@ -193,6 +202,7 @@ onBeforeUnmount(() => {
             <template v-if="wb.panel.value === 'cues'">
               <CueList
                 :cues="wb.orderedCues.value"
+                :speakers="wb.project.value.speakers"
                 :selected-i-d="wb.selectedID.value"
                 :strip-trailing-period="wb.project.value.style.strip_trailing_period"
                 @select="selectCue"
@@ -203,6 +213,7 @@ onBeforeUnmount(() => {
                 v-if="wb.selected.value"
                 :key="wb.selected.value.id"
                 :cue="wb.selected.value"
+                :speakers="wb.project.value.speakers"
                 :has-prev="hasPrevCue"
                 :has-next="hasNextCue"
                 :prev-shortcut="shortcuts.prevCue"
@@ -218,6 +229,16 @@ onBeforeUnmount(() => {
               v-else-if="wb.panel.value === 'style'"
               :style="wb.project.value.style"
               @update="(patch, track) => wb.updateStyle(patch, track)"
+            />
+
+            <SpeakersPane
+              v-else-if="wb.panel.value === 'speakers'"
+              :speakers="wb.project.value.speakers"
+              :style="wb.project.value.style"
+              @add-speaker="wb.addSpeaker"
+              @update-speaker="(id, patch, track) => wb.updateSpeaker(id, patch, track)"
+              @remove-speaker="wb.removeSpeaker"
+              @update-style="(patch) => wb.updateStyle(patch)"
             />
 
             <ExportPane

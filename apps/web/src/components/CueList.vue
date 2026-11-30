@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import type { Cue } from "../api";
-import { formatSubtitleText, reviews, timecode } from "../subtitles";
+import type { Cue, SpeakerProfile } from "../api";
+import { formatSubtitleText, resolveSpeaker, reviews, timecode } from "../subtitles";
 import UiIcon from "../UiIcon.vue";
 
 const props = defineProps<{
   cues: Cue[];
+  speakers: SpeakerProfile[];
   selectedID: string;
   stripTrailingPeriod: boolean;
 }>();
@@ -122,7 +123,7 @@ function handleFileChange(event: Event) {
         <div class="cue-row-top">
           <div class="cue-row-meta">
             <span class="cue-time mono">{{ timecode(cue.display_start_ms) }}</span>
-            <span v-if="cue.speaker" class="cue-speaker">{{ cue.speaker }}</span>
+            <span v-if="cue.speaker" class="cue-speaker"><span v-if="resolveSpeaker(speakers, cue.speaker).color" class="spk-dot" :style="{ background: resolveSpeaker(speakers, cue.speaker).color }" />{{ resolveSpeaker(speakers, cue.speaker).zhName }}</span>
             <span v-if="cue.locked" class="muted">已锁定</span>
           </div>
           <span class="rev-pill" :class="`rev-${cue.review.translation}`">
@@ -238,8 +239,17 @@ function handleFileChange(event: Event) {
   font-weight: 500;
 }
 .cue-speaker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-weight: 600;
   color: var(--text);
+}
+.spk-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 .cue-zh,
 .cue-ja {
