@@ -311,6 +311,7 @@ onBeforeUnmount(() => {
         @set-timing-mode="wb.setTimingMode"
         @update-cue-timing="(id, patch, track) => { wb.selectedID.value = id; wb.updateCue(id, patch, track); }"
         @shift-all="wb.shiftUnlockedCues"
+        @create-range="wb.addCueFromRange"
         @split="wb.splitSelectedCue"
         @merge="wb.mergeWithNextCue"
       />

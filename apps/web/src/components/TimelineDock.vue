@@ -25,10 +25,13 @@ const emit = defineEmits<{
   split: [];
   merge: [];
   shiftAll: [deltaMs: number];
+  createRange: [startMs: number, endMs: number];
 }>();
 
 const collapsed = ref(false);
 const shiftMs = ref(0);
+const rangeMode = ref(false);
+const rangePreview = ref<{ startMs: number; endMs: number } | null>(null);
 
 function applyShift() {
   if (!Number.isFinite(shiftMs.value) || shiftMs.value === 0) return;
@@ -69,19 +72,68 @@ interface DragState {
   moved: boolean;
 }
 
+interface RangeSelectState {
+  left: number;
+  width: number;
+  anchorMs: number;
+  moved: boolean;
+}
+
 let drag: DragState | null = null;
+let rangeDrag: RangeSelectState | null = null;
 const MIN_DURATION_MS = 100;
 
 function percent(ms: number) {
   return `${(Math.max(0, Math.min(ms, safeDuration.value)) / safeDuration.value) * 100}%`;
 }
 
-function handleTrackClick(event: MouseEvent) {
+function clientXToMs(clientX: number, rectLeft: number, rectWidth: number) {
+  const ratio = Math.max(0, Math.min(1, (clientX - rectLeft) / Math.max(1, rectWidth)));
+  return Math.round(ratio * safeDuration.value);
+}
+
+function onTrackPointerDown(event: PointerEvent) {
   const target = event.target as HTMLElement;
-  if (target.closest("[data-cue-bar]") || target.closest("button")) return;
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  emit("seek", Math.round(ratio * safeDuration.value));
+  if (!rangeMode.value && !event.shiftKey && (target.closest("[data-cue-bar]") || target.closest("button"))) {
+    return;
+  }
+  const trackEl = event.currentTarget as HTMLElement;
+  const rect = trackEl.getBoundingClientRect();
+  const anchorMs = clientXToMs(event.clientX, rect.left, rect.width);
+
+  if (rangeMode.value || event.shiftKey) {
+    rangeDrag = { left: rect.left, width: rect.width, anchorMs, moved: false };
+    rangePreview.value = { startMs: anchorMs, endMs: anchorMs };
+    trackEl.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    return;
+  }
+  emit("seek", anchorMs);
+}
+
+function onTrackPointerMove(event: PointerEvent) {
+  if (!rangeDrag) return;
+  const curMs = clientXToMs(event.clientX, rangeDrag.left, rangeDrag.width);
+  const s = Math.min(rangeDrag.anchorMs, curMs);
+  const e = Math.max(rangeDrag.anchorMs, curMs);
+  if (e - s >= 80) rangeDrag.moved = true;
+  rangePreview.value = { startMs: s, endMs: e };
+  dragLabel.value = `框选区间：${timecode(s)} → ${timecode(e)}（${((e - s) / 1000).toFixed(2)}s）`;
+}
+
+function onTrackPointerUp() {
+  if (!rangeDrag) return;
+  const finished = rangeDrag;
+  const sel = rangePreview.value;
+  rangeDrag = null;
+  rangePreview.value = null;
+  dragLabel.value = "";
+  if (finished.moved && sel && sel.endMs - sel.startMs >= 150) {
+    emit("createRange", sel.startMs, sel.endMs);
+    rangeMode.value = false;
+  } else if (sel) {
+    emit("seek", sel.startMs);
+  }
 }
 
 function onBarPointerDown(
@@ -90,6 +142,7 @@ function onBarPointerDown(
   mode: "move" | "start" | "end",
   event: PointerEvent,
 ) {
+  if (rangeMode.value || event.shiftKey) return;
   const bar = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-cue-bar]");
   const trackEl = bar?.closest<HTMLElement>("[data-lane-track]");
   if (!bar || !trackEl) return;
@@ -186,11 +239,21 @@ function onBarPointerUp() {
           </button>
         </div>
         <span class="text-muted tabular-nums text-11px">
-          {{ dragLabel || "可在字幕区间拖动字幕块平移，或拖拽左右边缘调整时长" }}
+          {{ dragLabel || (rangeMode ? "请在任意轨道拖拽框选一段音频，松开后自动识别生成字幕" : "拖动字幕块调时间；按住 Shift 拖拽或点右侧「框选识别」可补录漏掉的段落") }}
         </span>
       </div>
 
       <div class="actions-row">
+        <button
+          type="button"
+          class="btn btn-outline btn-sm"
+          :class="{ 'btn-active': rangeMode }"
+          :aria-pressed="rangeMode"
+          title="开启后在时间轴上拖拽框选一段区间，松开后自动识别并生成字幕"
+          @click="rangeMode = !rangeMode"
+        >
+          {{ rangeMode ? "框选中（取消）" : "框选识别" }}
+        </button>
         <div class="inline-flex items-center gap-1">
           <div class="fig-num w-23 bg-white border-line" title="整轨平移毫秒数（正数延后，负数提前）">
             <input
@@ -246,8 +309,11 @@ function onBarPointerUp() {
         <span class="text-11px text-muted text-right whitespace-nowrap">音频波形</span>
         <div
           data-lane-track
-          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden cursor-pointer flex items-center"
-          @click="handleTrackClick"
+          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden flex items-center select-none"
+          :class="rangeMode ? 'cursor-crosshair' : 'cursor-pointer'"
+          @pointerdown="onTrackPointerDown"
+          @pointermove="onTrackPointerMove"
+          @pointerup="onTrackPointerUp"
         >
           <svg
             v-if="peaks.length"
@@ -270,6 +336,11 @@ function onBarPointerUp() {
             {{ loadingWave ? "正在提取音频波形…" : "波形不可用（需配置 FFmpeg）" }}
           </span>
           <div
+            v-if="rangePreview"
+            class="absolute inset-y-0 bg-accent/22 border-x border-accent z-2 pointer-events-none"
+            :style="{ left: percent(rangePreview.startMs), right: percent(safeDuration - rangePreview.endMs) }"
+          />
+          <div
             class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
             :style="{ left: percent(currentTime) }"
             aria-hidden="true"
@@ -282,8 +353,11 @@ function onBarPointerUp() {
         <span class="text-11px text-muted text-right whitespace-nowrap">语音区间</span>
         <div
           data-lane-track
-          class="relative h-4 bg-[#f1f1f4] border border-[#e4e4e7] rounded-6px overflow-hidden cursor-pointer"
-          @click="handleTrackClick"
+          class="relative h-4 bg-[#f1f1f4] border border-[#e4e4e7] rounded-6px overflow-hidden select-none"
+          :class="rangeMode ? 'cursor-crosshair' : 'cursor-pointer'"
+          @pointerdown="onTrackPointerDown"
+          @pointermove="onTrackPointerMove"
+          @pointerup="onTrackPointerUp"
         >
           <button
             v-for="cue in cues"
@@ -300,6 +374,11 @@ function onBarPointerUp() {
             @click.stop="emit('select', cue.id)"
           />
           <div
+            v-if="rangePreview"
+            class="absolute inset-y-0 bg-accent/22 border-x border-accent z-2 pointer-events-none"
+            :style="{ left: percent(rangePreview.startMs), right: percent(safeDuration - rangePreview.endMs) }"
+          />
+          <div
             class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
             :style="{ left: percent(currentTime) }"
             aria-hidden="true"
@@ -312,8 +391,11 @@ function onBarPointerUp() {
         <span class="text-11px text-muted text-right whitespace-nowrap">字幕区间</span>
         <div
           data-lane-track
-          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden cursor-pointer"
-          @click="handleTrackClick"
+          class="relative h-6 bg-white border border-line rounded-6px overflow-hidden select-none"
+          :class="rangeMode ? 'cursor-crosshair' : 'cursor-pointer'"
+          @pointerdown="onTrackPointerDown"
+          @pointermove="onTrackPointerMove"
+          @pointerup="onTrackPointerUp"
         >
           <div
             v-for="cue in cues"
@@ -349,6 +431,11 @@ function onBarPointerUp() {
               @pointerdown.stop="onBarPointerDown(cue, 'display', 'end', $event)"
             />
           </div>
+          <div
+            v-if="rangePreview"
+            class="absolute inset-y-0 bg-accent/22 border-x border-accent z-2 pointer-events-none"
+            :style="{ left: percent(rangePreview.startMs), right: percent(safeDuration - rangePreview.endMs) }"
+          />
           <div
             class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
             :style="{ left: percent(currentTime) }"

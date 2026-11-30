@@ -274,7 +274,8 @@ func retranscribeCueClip(ctx context.Context, cfg settings, dataDir, projectID, 
 			return "", err
 		}
 		jsonOutPath = filepath.Join(workDir, "clip.json")
-		if out, err := exec.CommandContext(ctx, pyPath, "-c", fasterWhisperPythonScript,
+		pyClipScript := `import json, sys\nfrom faster_whisper import WhisperModel\nwav_path, model_dir, language, device, compute_type, out_path = sys.argv[1:7]\nmodel = WhisperModel(model_dir, device=device, compute_type=compute_type)\nlang_arg = None if language in ("", "auto") else language\nsegments, _ = model.transcribe(wav_path, language=lang_arg, beam_size=5, vad_filter=False, condition_on_previous_text=False)\nwith open(out_path, "w", encoding="utf-8") as fh:\n    json.dump({"segments": [{"start": float(s.start), "end": float(s.end), "text": (s.text or "").strip()} for s in segments if (s.text or "").strip()]}, fh, ensure_ascii=False)\n`
+		if out, err := exec.CommandContext(ctx, pyPath, "-c", pyClipScript,
 			wavPath, pyModelDir, cfg.ASRLanguage, cfg.ASRDevice, cfg.ASRComputeType, jsonOutPath,
 		).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("局部重识别失败：%s", strings.TrimSpace(string(out)))
@@ -292,6 +293,7 @@ func retranscribeCueClip(ctx context.Context, cfg settings, dataDir, projectID, 
 			wavPath, "--model", modelName, "--model_dir", modelDir,
 			"--output_format", "json", "--output_dir", workDir,
 			"--device", cfg.ASRDevice, "--compute_type", cfg.ASRComputeType,
+			"--vad_filter", "False", "--condition_on_previous_text", "False",
 		}
 		if cfg.ASRLanguage != "" && cfg.ASRLanguage != "auto" {
 			args = append(args, "--language", cfg.ASRLanguage)

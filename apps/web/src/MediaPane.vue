@@ -273,7 +273,7 @@ defineExpose({ seek });
             :aria-pressed="previewMode === 'fast'"
             @click="setPreviewMode('fast')"
           >
-            快播预览
+            预览
           </button>
           <button
             type="button"

@@ -289,6 +289,30 @@ export function useWorkbench() {
     return cue;
   }
 
+  async function addCueFromRange(startMs: number, endMs: number) {
+    if (!project.value) return;
+    const duration = project.value.media.duration_ms;
+    const s = Math.max(0, Math.min(Math.round(startMs), Math.round(endMs)));
+    const e = Math.min(duration || Math.round(endMs), Math.max(s + 100, Math.round(endMs)));
+    recordHistory();
+    const cue = emptyCue(s, e);
+    project.value.cues.push(cue);
+    selectedID.value = cue.id;
+    panel.value = "cues";
+    notice.value = `正在识别所选区间 ${timecode(s)} → ${timecode(e)}…`;
+    try {
+      const res = await api.retranscribeCue(project.value.id, s, e);
+      if (res.candidate) {
+        updateCue(cue.id, { source_text: res.candidate }, false);
+        notice.value = `已识别区间字幕：${res.candidate}`;
+      } else {
+        notice.value = "已新建区间字幕（未识别到文本，可手动输入）";
+      }
+    } catch (failure) {
+      notice.value = `已新建区间字幕（识别未命中：${failure instanceof Error ? failure.message : String(failure)}）`;
+    }
+  }
+
   function removeSelectedCue() {
     if (!project.value || !selectedID.value) return;
     recordHistory();
@@ -520,6 +544,7 @@ export function useWorkbench() {
     removeSpeaker,
     updateStyle,
     addCue,
+    addCueFromRange,
     removeSelectedCue,
     splitSelectedCue,
     mergeWithNextCue,

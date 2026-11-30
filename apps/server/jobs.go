@@ -25,7 +25,7 @@ from faster_whisper import WhisperModel
 wav_path, model_dir, language, device, compute_type, out_path = sys.argv[1:7]
 model = WhisperModel(model_dir, device=device, compute_type=compute_type)
 lang_arg = None if language in ("", "auto") else language
-segments, info = model.transcribe(wav_path, language=lang_arg, beam_size=5, vad_filter=True)
+segments, info = model.transcribe(wav_path, language=lang_arg, beam_size=5, vad_filter=True, vad_parameters=dict(threshold=0.35, min_silence_duration_ms=400, speech_pad_ms=250), condition_on_previous_text=False)
 result = {
     "language": getattr(info, "language", language),
     "segments": [
@@ -276,6 +276,9 @@ func (r *jobRunner) runJob(jobID string) {
 			"--output_dir", workDir,
 			"--device", cfg.ASRDevice,
 			"--compute_type", cfg.ASRComputeType,
+			"--vad_filter", "True",
+			"--vad_threshold", "0.35",
+			"--condition_on_previous_text", "False",
 		}
 		if cfg.ASRLanguage != "" && cfg.ASRLanguage != "auto" {
 			args = append(args, "--language", cfg.ASRLanguage)
