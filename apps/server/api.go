@@ -468,12 +468,23 @@ func (a api) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Kind string `json:"kind"`
+		Kind         string `json:"kind"`
+		StartMS      int64  `json:"start_ms"`
+		EndMS        int64  `json:"end_ms"`
+		ReplaceCueID string `json:"replace_cue_id"`
 	}
 	if !readJSON(w, r, &input) {
 		return
 	}
-	item, err := a.runner.enqueue(r.PathValue("id"), input.Kind)
+	var (
+		item job
+		err  error
+	)
+	if input.Kind == "transcribe_range" {
+		item, err = a.runner.enqueueRange(r.PathValue("id"), input.StartMS, input.EndMS, input.ReplaceCueID)
+	} else {
+		item, err = a.runner.enqueue(r.PathValue("id"), input.Kind)
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			a.internal(w, err)

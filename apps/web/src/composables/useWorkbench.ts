@@ -291,32 +291,33 @@ export function useWorkbench() {
     return cue;
   }
 
-  async function addCueFromRange(startMs: number, endMs: number) {
-    if (!project.value || rangeTranscribing.value) return;
+  async function startTranscribeRange(startMs: number, endMs: number, replaceCueId?: string) {
+    if (!project.value || activeJob.value) return;
     const duration = project.value.media.duration_ms;
     const s = Math.max(0, Math.min(Math.round(startMs), Math.round(endMs)));
     const e = Math.min(duration || Math.round(endMs), Math.max(s + 100, Math.round(endMs)));
+    await run(async () => {
+      if (dirty.value) await save();
+      if (!project.value) return;
+      const created = await api.createJob(project.value.id, "transcribe_range", {
+        start_ms: s,
+        end_ms: e,
+        replace_cue_id: replaceCueId,
+      });
+      jobs.value = [created, ...jobs.value.filter((item) => item.id !== created.id)];
+      notice.value = replaceCueId
+        ? `已开始重新识别本段（${timecode(s)} → ${timecode(e)}）`
+        : `已开始区间识别并自动分段（${timecode(s)} → ${timecode(e)}）`;
+      ensurePolling();
+    });
+  }
+
+  function removeCueById(id: string) {
+    if (!project.value || !id) return;
     recordHistory();
-    const cue = emptyCue(s, e);
-    project.value.cues.push(cue);
-    selectedID.value = cue.id;
-    panel.value = "cues";
-    rangeTranscribing.value = true;
-    error.value = "";
-    notice.value = `正在识别所选区间 ${timecode(s)} → ${timecode(e)}…`;
-    try {
-      const res = await api.retranscribeCue(project.value.id, s, e);
-      if (res.candidate) {
-        updateCue(cue.id, { source_text: res.candidate }, false);
-        notice.value = `已识别并生成区间字幕（${timecode(s)} → ${timecode(e)}）：${res.candidate}`;
-      } else {
-        notice.value = `已在 ${timecode(s)} → ${timecode(e)} 新建字幕，但模型未识别到语音，可在右侧手动输入原文`;
-      }
-    } catch (failure) {
-      error.value = `区间识别失败（已保留新建字幕区间 ${timecode(s)} → ${timecode(e)}）：${failure instanceof Error ? failure.message : String(failure)}`;
-      notice.value = "";
-    } finally {
-      rangeTranscribing.value = false;
+    project.value.cues = project.value.cues.filter((cue) => cue.id !== id);
+    if (selectedID.value === id) {
+      selectedID.value = orderedCues.value[0]?.id ?? "";
     }
   }
 
@@ -552,7 +553,8 @@ export function useWorkbench() {
     removeSpeaker,
     updateStyle,
     addCue,
-    addCueFromRange,
+    startTranscribeRange,
+    removeCueById,
     removeSelectedCue,
     splitSelectedCue,
     mergeWithNextCue,

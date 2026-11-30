@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { api } from "../api";
 import type { Cue } from "../api";
 import { timecode, type TimingMode } from "../subtitles";
+import ContextMenu, { type ContextMenuItem } from "./ContextMenu.vue";
 
 const props = defineProps<{
   projectId: string;
@@ -11,7 +12,7 @@ const props = defineProps<{
   currentTime: number;
   selectedID: string;
   timingMode: TimingMode;
-  rangeTranscribing?: boolean;
+  hasActiveJob?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -27,12 +28,42 @@ const emit = defineEmits<{
   merge: [];
   shiftAll: [deltaMs: number];
   createRange: [startMs: number, endMs: number];
+  deleteCue: [id: string];
+  retranscribeCue: [cue: Cue];
 }>();
 
 const collapsed = ref(false);
 const shiftMs = ref(0);
 const rangeMode = ref(false);
 const selectedRange = ref<{ startMs: number; endMs: number } | null>(null);
+const menu = ref<{ open: boolean; x: number; y: number; cue: Cue | null }>({
+  open: false,
+  x: 0,
+  y: 0,
+  cue: null,
+});
+
+const menuItems = computed<ContextMenuItem[]>(() => {
+  const target = menu.value.cue;
+  if (!target) return [];
+  return [
+    {
+      label: "本段重新识别",
+      disabled: !!props.hasActiveJob,
+      action: () => emit("retranscribeCue", target),
+    },
+    {
+      label: "删除该字幕",
+      danger: true,
+      action: () => emit("deleteCue", target.id),
+    },
+  ];
+});
+
+function openCueMenu(cue: Cue, event: MouseEvent) {
+  emit("select", cue.id);
+  menu.value = { open: true, x: event.clientX, y: event.clientY, cue };
+}
 
 function applyShift() {
   if (!Number.isFinite(shiftMs.value) || shiftMs.value === 0) return;
@@ -53,8 +84,10 @@ function clearRange() {
 }
 
 function confirmTranscribeRange() {
-  if (!selectedRange.value || props.rangeTranscribing) return;
+  if (!selectedRange.value || props.hasActiveJob) return;
   const { startMs, endMs } = selectedRange.value;
+  selectedRange.value = null;
+  rangeMode.value = false;
   emit("createRange", startMs, endMs);
 }
 
@@ -81,23 +114,11 @@ watch(
   { immediate: true },
 );
 
-// Clear selection automatically once a range transcription finishes
-watch(
-  () => props.rangeTranscribing,
-  (running, prev) => {
-    if (prev && !running) {
-      selectedRange.value = null;
-      rangeMode.value = false;
-    }
-  },
-);
-
 const dragLabel = ref("");
 const safeDuration = computed(() => Math.max(1, props.duration));
 
 interface DragState {
   id: string;
-  track: "speech" | "display";
   mode: "move" | "start" | "end";
   originX: number;
   trackWidth: number;
@@ -127,6 +148,7 @@ function clientXToMs(clientX: number, rectLeft: number, rectWidth: number) {
 }
 
 function onTrackPointerDown(event: PointerEvent) {
+  if (event.button !== 0) return;
   const target = event.target as HTMLElement;
   if (!rangeMode.value && !event.shiftKey && (target.closest("[data-cue-bar]") || target.closest("button"))) {
     return;
@@ -162,7 +184,6 @@ function onTrackPointerUp() {
   rangeDrag = null;
   dragLabel.value = "";
   if (finished.moved && sel && sel.endMs - sel.startMs >= 150) {
-    // Keep selectedRange highlighted and seek to start so the user can preview or confirm transcription
     emit("seek", sel.startMs);
   } else {
     selectedRange.value = null;
@@ -172,22 +193,20 @@ function onTrackPointerUp() {
 
 function onBarPointerDown(
   cue: Cue,
-  track: "speech" | "display",
   mode: "move" | "start" | "end",
   event: PointerEvent,
 ) {
-  if (rangeMode.value || event.shiftKey) return;
+  if (event.button !== 0 || rangeMode.value || event.shiftKey) return;
   const bar = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-cue-bar]");
   const trackEl = bar?.closest<HTMLElement>("[data-lane-track]");
   if (!bar || !trackEl) return;
   drag = {
     id: cue.id,
-    track,
     mode,
     originX: event.clientX,
     trackWidth: Math.max(1, trackEl.getBoundingClientRect().width),
-    initStart: track === "speech" ? cue.speech_start_ms : cue.display_start_ms,
-    initEnd: track === "speech" ? cue.speech_end_ms : cue.display_end_ms,
+    initStart: cue.display_start_ms,
+    initEnd: cue.display_end_ms,
     moved: false,
   };
   bar.setPointerCapture(event.pointerId);
@@ -218,13 +237,8 @@ function onBarPointerMove(event: PointerEvent) {
     );
   }
 
-  const patch =
-    drag.track === "speech"
-      ? { speech_start_ms: nextStart, speech_end_ms: nextEnd }
-      : { display_start_ms: nextStart, display_end_ms: nextEnd };
-
-  dragLabel.value = `${drag.track === "speech" ? "语音" : "字幕"}：${timecode(nextStart)} → ${timecode(nextEnd)}（${((nextEnd - nextStart) / 1000).toFixed(2)}s）`;
-  emit("updateCueTiming", drag.id, patch, firstMove);
+  dragLabel.value = `字幕：${timecode(nextStart)} → ${timecode(nextEnd)}（${((nextEnd - nextStart) / 1000).toFixed(2)}s）`;
+  emit("updateCueTiming", drag.id, { display_start_ms: nextStart, display_end_ms: nextEnd }, firstMove);
 }
 
 function onBarPointerUp() {
@@ -241,11 +255,11 @@ function onBarPointerUp() {
 <template>
   <section
     class="border-t border-line bg-subtle px-4 pt-2.5 pb-3 flex flex-col gap-2 shrink-0"
-    aria-label="双轨时间轴"
+    aria-label="时间轴"
   >
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <div class="actions-row">
-        <strong class="text-12px font-semibold">双轨时间轴</strong>
+        <strong class="text-12px font-semibold">时间轴</strong>
         <div class="seg-tabs" role="group" aria-label="时间轴接续模式">
           <button
             type="button"
@@ -273,7 +287,7 @@ function onBarPointerUp() {
           </button>
         </div>
         <span class="text-muted tabular-nums text-11px">
-          {{ dragLabel || "拖动字幕块调时间；点「框选识别」或按住 Shift 拖拽可补录漏句" }}
+          {{ dragLabel || "拖动字幕块调时间、右键可重识别/删除；「框选识别」或 Shift+拖拽可补录漏段" }}
         </span>
       </div>
 
@@ -283,8 +297,8 @@ function onBarPointerUp() {
           class="btn btn-outline btn-sm"
           :class="{ 'btn-active': rangeMode || !!selectedRange }"
           :aria-pressed="rangeMode"
-          :disabled="rangeTranscribing"
-          title="在时间轴上拖拽框选一段区间，确认后自动识别并生成字幕"
+          :disabled="hasActiveJob"
+          title="在时间轴上拖拽框选一段区间，确认后自动分段识别并生成字幕"
           @click="toggleRangeMode"
         >
           {{ rangeMode ? "退出框选" : "框选识别" }}
@@ -340,20 +354,11 @@ function onBarPointerUp() {
 
     <!-- Guided range-selection action bar -->
     <div
-      v-if="rangeMode || selectedRange || rangeTranscribing"
+      v-if="rangeMode || selectedRange"
       class="flex items-center justify-between gap-2 flex-wrap px-3 py-1.5 rounded-6px bg-accent-subtle text-accent text-12px"
       role="status"
     >
-      <template v-if="rangeTranscribing">
-        <span class="font-medium">
-          正在识别所选区间
-          <span v-if="selectedRange" class="tabular-nums">
-            {{ timecode(selectedRange.startMs) }} → {{ timecode(selectedRange.endMs) }}
-          </span>
-          （已关闭 VAD 过滤），请稍候…
-        </span>
-      </template>
-      <template v-else-if="selectedRange && selectedRange.endMs - selectedRange.startMs >= 150">
+      <template v-if="selectedRange && selectedRange.endMs - selectedRange.startMs >= 150">
         <span class="tabular-nums">
           已框选区间：<strong>{{ timecode(selectedRange.startMs) }} → {{ timecode(selectedRange.endMs) }}</strong>
           （{{ ((selectedRange.endMs - selectedRange.startMs) / 1000).toFixed(2) }}s，可继续拖拽重选）
@@ -369,9 +374,10 @@ function onBarPointerUp() {
           <button
             type="button"
             class="btn btn-primary btn-sm"
+            :disabled="hasActiveJob"
             @click="confirmTranscribeRange"
           >
-            识别并生成字幕
+            识别并自动分段
           </button>
           <button
             type="button"
@@ -383,17 +389,17 @@ function onBarPointerUp() {
         </div>
       </template>
       <template v-else>
-        <span>请在下方任意轨道上按住鼠标左键拖动，框选需要补录识别的音频片段。</span>
+        <span>请在下方音频波形或字幕轨上按住鼠标左键拖动，框选需要补录识别的音频片段。</span>
       </template>
     </div>
 
-    <div v-show="!collapsed" class="grid gap-1.5">
-      <!-- Waveform -->
+    <div v-show="!collapsed" class="grid gap-2">
+      <!-- Waveform (enlarged to 36px) -->
       <div class="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-2">
         <span class="text-11px text-muted text-right whitespace-nowrap">音频波形</span>
         <div
           data-lane-track
-          class="relative h-6 bg-white border rounded-6px overflow-hidden flex items-center select-none"
+          class="relative h-9 bg-white border rounded-6px overflow-hidden flex items-center select-none"
           :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-line'"
           @pointerdown="onTrackPointerDown"
           @pointermove="onTrackPointerMove"
@@ -402,7 +408,7 @@ function onBarPointerUp() {
           <svg
             v-if="peaks.length"
             class="size-full block pointer-events-none"
-            :viewBox="`0 0 ${peaks.length} 24`"
+            :viewBox="`0 0 ${peaks.length} 36`"
             preserveAspectRatio="none"
             aria-hidden="true"
           >
@@ -410,9 +416,9 @@ function onBarPointerUp() {
               v-for="(amp, idx) in peaks"
               :key="idx"
               :x="idx + 0.15"
-              :y="12 - Math.max(1, amp * 10.5)"
+              :y="18 - Math.max(1.5, amp * 15.5)"
               width="0.7"
-              :height="Math.max(2, amp * 21)"
+              :height="Math.max(3, amp * 31)"
               :fill="(idx / peaks.length) * safeDuration <= currentTime ? '#4c50a1' : '#c7c9dc'"
             />
           </svg>
@@ -432,50 +438,12 @@ function onBarPointerUp() {
         </div>
       </div>
 
-      <!-- Speech Reference Track (Read-only) -->
-      <div class="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-2">
-        <span class="text-11px text-muted text-right whitespace-nowrap">语音区间</span>
-        <div
-          data-lane-track
-          class="relative h-4 bg-[#f1f1f4] border rounded-6px overflow-hidden select-none"
-          :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-[#e4e4e7]'"
-          @pointerdown="onTrackPointerDown"
-          @pointermove="onTrackPointerMove"
-          @pointerup="onTrackPointerUp"
-        >
-          <button
-            v-for="cue in cues"
-            v-show="cue.speech_start_ms < safeDuration"
-            :key="`sp-${cue.id}`"
-            type="button"
-            class="absolute inset-y-1 min-w-0.75 p-0 border-0 rounded-2px cursor-pointer"
-            :class="cue.id === selectedID ? 'bg-[#8488c2] z-2' : 'bg-[#c5c7d2]'"
-            :style="{
-              left: percent(cue.speech_start_ms),
-              right: percent(safeDuration - cue.speech_end_ms),
-            }"
-            :title="`语音基准（只读）：${cue.source_text || timecode(cue.speech_start_ms)}`"
-            @click.stop="emit('select', cue.id)"
-          />
-          <div
-            v-if="selectedRange && selectedRange.endMs > selectedRange.startMs"
-            class="absolute inset-y-0 bg-accent/24 border-x-2 border-accent z-2 pointer-events-none"
-            :style="{ left: percent(selectedRange.startMs), right: percent(safeDuration - selectedRange.endMs) }"
-          />
-          <div
-            class="absolute inset-y-0 w-0.5 bg-[#d9480f] z-3 pointer-events-none"
-            :style="{ left: percent(currentTime) }"
-            aria-hidden="true"
-          />
-        </div>
-      </div>
-
-      <!-- Editable Subtitle Display Track -->
+      <!-- Editable Subtitle Track (enlarged to 32px with inline text & right-click menu) -->
       <div class="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-2">
         <span class="text-11px text-muted text-right whitespace-nowrap">字幕区间</span>
         <div
           data-lane-track
-          class="relative h-6 bg-white border rounded-6px overflow-hidden select-none"
+          class="relative h-8 bg-white border rounded-6px overflow-hidden select-none"
           :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-line'"
           @pointerdown="onTrackPointerDown"
           @pointermove="onTrackPointerMove"
@@ -488,31 +456,35 @@ function onBarPointerUp() {
             role="button"
             tabindex="0"
             data-cue-bar
-            class="absolute inset-y-0.75 min-w-2 p-0 rounded-4px border cursor-grab active:cursor-grabbing select-none touch-none"
+            class="absolute inset-y-1 min-w-2 px-1.5 rounded-4px border flex items-center overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none"
             :class="
               cue.id === selectedID
-                ? 'bg-accent border-accent z-2'
-                : 'bg-[#e7e8f8] border-[#c9cae6]'
+                ? 'bg-accent border-accent text-white z-2'
+                : 'bg-[#e7e8f8] border-[#c9cae6] text-ink'
             "
             :style="{
               left: percent(cue.display_start_ms),
               right: percent(safeDuration - cue.display_end_ms),
             }"
-            :title="cue.target_text || cue.source_text || timecode(cue.display_start_ms)"
-            @pointerdown="onBarPointerDown(cue, 'display', 'move', $event)"
+            :title="`${cue.target_text || cue.source_text || timecode(cue.display_start_ms)}（右键可重识别或删除）`"
+            @pointerdown="onBarPointerDown(cue, 'move', $event)"
             @pointermove="onBarPointerMove"
             @pointerup="onBarPointerUp"
+            @contextmenu.prevent.stop="openCueMenu(cue, $event)"
             @keydown.enter.prevent="emit('select', cue.id)"
           >
+            <span class="text-10px leading-none truncate pointer-events-none">
+              {{ cue.target_text || cue.source_text }}
+            </span>
             <span
-              class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/35 after:content-empty after:absolute after:inset-y-1 after:left-0.5 after:w-0.5 after:rounded-1px"
+              class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/35 after:content-empty after:absolute after:inset-y-1.25 after:left-0.5 after:w-0.5 after:rounded-1px"
               :class="cue.id === selectedID ? 'after:bg-white/65' : 'after:bg-accent/35'"
-              @pointerdown.stop="onBarPointerDown(cue, 'display', 'start', $event)"
+              @pointerdown.stop="onBarPointerDown(cue, 'start', $event)"
             />
             <span
-              class="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/35 after:content-empty after:absolute after:inset-y-1 after:right-0.5 after:w-0.5 after:rounded-1px"
+              class="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/35 after:content-empty after:absolute after:inset-y-1.25 after:right-0.5 after:w-0.5 after:rounded-1px"
               :class="cue.id === selectedID ? 'after:bg-white/65' : 'after:bg-accent/35'"
-              @pointerdown.stop="onBarPointerDown(cue, 'display', 'end', $event)"
+              @pointerdown.stop="onBarPointerDown(cue, 'end', $event)"
             />
           </div>
           <div
@@ -528,5 +500,13 @@ function onBarPointerUp() {
         </div>
       </div>
     </div>
+
+    <ContextMenu
+      :open="menu.open"
+      :x="menu.x"
+      :y="menu.y"
+      :items="menuItems"
+      @close="menu.open = false"
+    />
   </section>
 </template>

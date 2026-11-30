@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import type { Cue, SpeakerProfile } from "../api";
 import { formatSubtitleText, resolveSpeaker, reviews, timecode } from "../subtitles";
+import ContextMenu, { type ContextMenuItem } from "./ContextMenu.vue";
 import InfoTip from "./InfoTip.vue";
 import UiIcon from "../UiIcon.vue";
 
@@ -10,6 +11,7 @@ const props = defineProps<{
   speakers: SpeakerProfile[];
   selectedID: string;
   stripTrailingPeriod: boolean;
+  hasActiveJob?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -17,6 +19,8 @@ const emit = defineEmits<{
   add: [];
   importFile: [file: File];
   toggleStripPeriod: [value: boolean];
+  deleteCue: [id: string];
+  retranscribeCue: [cue: Cue];
 }>();
 
 const upload = ref<HTMLInputElement>();
@@ -65,6 +69,35 @@ function handleFileChange(event: Event) {
   const file = input.files?.[0];
   input.value = "";
   if (file) emit("importFile", file);
+}
+
+const menu = ref<{ open: boolean; x: number; y: number; cue: Cue | null }>({
+  open: false,
+  x: 0,
+  y: 0,
+  cue: null,
+});
+
+const menuItems = computed<ContextMenuItem[]>(() => {
+  const target = menu.value.cue;
+  if (!target) return [];
+  return [
+    {
+      label: "本段重新识别",
+      disabled: !!props.hasActiveJob,
+      action: () => emit("retranscribeCue", target),
+    },
+    {
+      label: "删除该字幕",
+      danger: true,
+      action: () => emit("deleteCue", target.id),
+    },
+  ];
+});
+
+function openCueMenu(cue: Cue, event: MouseEvent) {
+  emit("select", cue.id);
+  menu.value = { open: true, x: event.clientX, y: event.clientY, cue };
 }
 
 function reviewBadgeClass(state: Cue["review"]["translation"]) {
@@ -143,6 +176,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
         :data-cue-id="cue.id"
         :aria-pressed="cue.id === selectedID"
         @click="emit('select', cue.id)"
+        @contextmenu.prevent="openCueMenu(cue, $event)"
       >
         <div class="flex items-center justify-between gap-2 text-11px">
           <div class="flex items-center gap-2 min-w-0">
@@ -199,5 +233,12 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
         <span class="switch-thumb" :class="{ 'translate-x-3': stripTrailingPeriod }" />
       </button>
     </div>
+    <ContextMenu
+      :open="menu.open"
+      :x="menu.x"
+      :y="menu.y"
+      :items="menuItems"
+      @close="menu.open = false"
+    />
   </section>
 </template>

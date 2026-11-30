@@ -38,25 +38,67 @@ with open(out_path, "w", encoding="utf-8") as fh:
     json.dump(result, fh, ensure_ascii=False, indent=2)
 `
 
+type rangeJobParams struct {
+	StartMS      int64
+	EndMS        int64
+	ReplaceCueID string
+}
+
 type jobRunner struct {
-	store   store
-	dataDir string
-	logger  *appLogger
-	queue   chan string
-	mu      sync.Mutex
-	cancels map[string]context.CancelFunc
+	store       store
+	dataDir     string
+	logger      *appLogger
+	queue       chan string
+	mu          sync.Mutex
+	cancels     map[string]context.CancelFunc
+	rangeParams map[string]rangeJobParams
 }
 
 func newJobRunner(s store, dataDir string, logger *appLogger) *jobRunner {
 	r := &jobRunner{
-		store:   s,
-		dataDir: dataDir,
-		logger:  logger,
-		queue:   make(chan string, 32),
-		cancels: make(map[string]context.CancelFunc),
+		store:       s,
+		dataDir:     dataDir,
+		logger:      logger,
+		queue:       make(chan string, 32),
+		cancels:     make(map[string]context.CancelFunc),
+		rangeParams: make(map[string]rangeJobParams),
 	}
 	go r.worker()
 	return r
+}
+
+func (r *jobRunner) enqueueRange(projectID string, startMS, endMS int64, replaceCueID string) (job, error) {
+	if endMS <= startMS {
+		return job{}, errors.New("框选的时间区间无效")
+	}
+	if _, _, err := r.store.project(projectID); err != nil {
+		return job{}, err
+	}
+	ts := now()
+	item := job{
+		ID:        randomID(),
+		ProjectID: projectID,
+		Kind:      "transcribe_range",
+		Status:    "queued",
+		Stage:     "queued",
+		Message:   "已加入区间识别队列，等待执行",
+		Log:       "",
+		CreatedAt: ts,
+		UpdatedAt: ts,
+	}
+	if err := r.store.createJob(item); err != nil {
+		return job{}, err
+	}
+	r.mu.Lock()
+	r.rangeParams[item.ID] = rangeJobParams{
+		StartMS:      startMS,
+		EndMS:        endMS,
+		ReplaceCueID: strings.TrimSpace(replaceCueID),
+	}
+	r.mu.Unlock()
+	r.logger.Info("job", "区间识别入队 id=%s project=%s range=%d..%d", item.ID[:8], projectID[:8], startMS, endMS)
+	r.queue <- item.ID
+	return item, nil
 }
 
 func (r *jobRunner) enqueue(projectID, kind string) (job, error) {
@@ -185,6 +227,14 @@ func (r *jobRunner) runJob(jobID string) {
 	}
 	if item.Kind == "proxy" {
 		r.runProxyJob(ctx, &item, appendLog, setStage, failJob)
+		return
+	}
+	if item.Kind == "transcribe_range" {
+		r.mu.Lock()
+		params := r.rangeParams[item.ID]
+		delete(r.rangeParams, item.ID)
+		r.mu.Unlock()
+		r.runTranscribeRangeJob(ctx, &item, params, appendLog, setStage, failJob)
 		return
 	}
 
@@ -525,4 +575,203 @@ func runASRCommand(
 		}
 	}
 	return cmd.Wait()
+}
+
+func (r *jobRunner) runTranscribeRangeJob(
+	ctx context.Context,
+	item *job,
+	params rangeJobParams,
+	appendLog func(string),
+	setStage func(string, string, string),
+	failJob func(error),
+) {
+	cfg, err := r.store.settings()
+	if err != nil {
+		failJob(fmt.Errorf("读取配置失败：%w", err))
+		return
+	}
+	proj, mediaPath, err := r.store.project(item.ProjectID)
+	if err != nil {
+		failJob(fmt.Errorf("读取项目失败：%w", err))
+		return
+	}
+	if strings.TrimSpace(cfg.ASRModelDir) == "" {
+		failJob(errors.New("尚未配置本地 Whisper 模型目录，请在设置页选择模型目录"))
+		return
+	}
+
+	clipStart := max(int64(0), params.StartMS-150)
+	clipEnd := params.EndMS + 150
+	if proj.Media.DurationMS > 0 && clipEnd > proj.Media.DurationMS {
+		clipEnd = proj.Media.DurationMS
+	}
+	clipDur := max(int64(100), clipEnd-clipStart)
+
+	workDir := filepath.Join(r.dataDir, "projects", proj.ID, "previews", "range_"+item.ID[:8])
+	if err := os.MkdirAll(workDir, 0700); err != nil {
+		failJob(fmt.Errorf("创建临时目录失败：%w", err))
+		return
+	}
+	defer os.RemoveAll(workDir)
+
+	item.Progress = 8
+	setStage("running", "extract_audio", "正在切取所选区间音频…")
+	ffmpegPath, err := toolPath("ffmpeg", cfg.FFmpeg)
+	if err != nil {
+		failJob(errors.New("找不到 FFmpeg，请在设置页配置 FFmpeg 路径"))
+		return
+	}
+	wavPath := filepath.Join(workDir, "range_16k.wav")
+	startSec := fmt.Sprintf("%.3f", float64(clipStart)/1000.0)
+	durSec := fmt.Sprintf("%.3f", float64(clipDur)/1000.0)
+	out, err := exec.CommandContext(ctx, ffmpegPath,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-ss", startSec, "-t", durSec, "-i", mediaPath,
+		"-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wavPath,
+	).CombinedOutput()
+	appendLog(string(out))
+	if err != nil {
+		failJob(fmt.Errorf("切取区间音频失败：%w", err))
+		return
+	}
+
+	item.Progress = 15
+	setStage("running", "transcribe", "正在识别所选区间（已关闭 VAD 过滤并自动分段）…")
+	jsonOutPath := filepath.Join(workDir, "range_output.json")
+	if cfg.ASREngine == "faster-whisper-python" {
+		pyPath, err := toolPath("python", cfg.ASRPython)
+		if err != nil {
+			failJob(errors.New("找不到 Python 解释器，请在设置页配置路径"))
+			return
+		}
+		pyModelDir, err := resolveDirectModelDir(cfg.ASRModelDir)
+		if err != nil {
+			failJob(err)
+			return
+		}
+		pyRangeScript := `import json, sys
+from faster_whisper import WhisperModel
+wav_path, model_dir, language, device, compute_type, out_path = sys.argv[1:7]
+model = WhisperModel(model_dir, device=device, compute_type=compute_type)
+lang_arg = None if language in ("", "auto") else language
+segments, info = model.transcribe(wav_path, language=lang_arg, beam_size=5, vad_filter=False, condition_on_previous_text=False)
+result = {
+    "language": getattr(info, "language", language),
+    "segments": [
+        {"start": float(seg.start), "end": float(seg.end), "text": (seg.text or "").strip()}
+        for seg in (lambda it: [print(f"[{seg.start:.3f} --> {seg.end:.3f}]", flush=True) or seg for seg in it])(segments)
+        if (seg.text or "").strip()
+    ],
+}
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump(result, fh, ensure_ascii=False, indent=2)
+`
+		err = runASRCommand(ctx, pyPath, []string{"-c", pyRangeScript,
+			wavPath, pyModelDir, cfg.ASRLanguage, cfg.ASRDevice, cfg.ASRComputeType, jsonOutPath,
+		}, clipDur, appendLog, func(pct int, posLabel string) {
+			if pct > item.Progress {
+				item.Progress = pct
+				item.Message = fmt.Sprintf("正在识别所选区间 · %s (%d%%)", posLabel, pct)
+				_ = r.store.updateJob(*item)
+			}
+		})
+		if err != nil {
+			failJob(fmt.Errorf("区间识别失败：%w", err))
+			return
+		}
+	} else {
+		xxlPath, err := toolPath("faster-whisper-xxl", cfg.ASRXXLPath)
+		if err != nil {
+			failJob(errors.New("找不到 Faster-Whisper-XXL，请在设置页配置路径"))
+			return
+		}
+		modelDir, modelName, err := resolveXXLModelArgs(cfg.ASRModelDir)
+		if err != nil {
+			failJob(err)
+			return
+		}
+		args := []string{
+			wavPath,
+			"--model", modelName,
+			"--model_dir", modelDir,
+			"--output_format", "json",
+			"--output_dir", workDir,
+			"--device", cfg.ASRDevice,
+			"--compute_type", cfg.ASRComputeType,
+			"--vad_filter", "False",
+			"--condition_on_previous_text", "False",
+		}
+		if cfg.ASRLanguage != "" && cfg.ASRLanguage != "auto" {
+			args = append(args, "--language", cfg.ASRLanguage)
+		}
+		jsonOutPath = filepath.Join(workDir, "range_16k.json")
+		_ = os.Remove(jsonOutPath)
+		err = runASRCommand(ctx, xxlPath, args, clipDur, appendLog, func(pct int, posLabel string) {
+			if pct > item.Progress {
+				item.Progress = pct
+				item.Message = fmt.Sprintf("正在识别所选区间 · %s (%d%%)", posLabel, pct)
+				_ = r.store.updateJob(*item)
+			}
+		})
+		if err != nil {
+			if info, statErr := os.Stat(jsonOutPath); statErr == nil && info.Size() > 0 && ctx.Err() == nil {
+				appendLog(fmt.Sprintf("提示：Faster-Whisper-XXL 退出阶段返回异常状态 (%v)，但已检测到有效识别结果文件，继续导入。", err))
+			} else {
+				failJob(fmt.Errorf("区间识别失败：%w", err))
+				return
+			}
+		}
+	}
+
+	item.Progress = 96
+	setStage("validating", "apply_cues", "正在解析分段并合并字幕…")
+	rawJSON, err := os.ReadFile(jsonOutPath)
+	if err != nil {
+		failJob(fmt.Errorf("无法读取区间识别结果：%w", err))
+		return
+	}
+	generated, err := parseASRSegments(rawJSON, clipDur)
+	if err != nil {
+		failJob(err)
+		return
+	}
+	for i := range generated {
+		generated[i].SpeechStart = min(proj.Media.DurationMS, clipStart+generated[i].SpeechStart)
+		generated[i].SpeechEnd = min(proj.Media.DurationMS, max(generated[i].SpeechStart+100, clipStart+generated[i].SpeechEnd))
+		generated[i].DisplayStart = generated[i].SpeechStart
+		generated[i].DisplayEnd = generated[i].SpeechEnd
+	}
+
+	latestProj, _, err := r.store.project(proj.ID)
+	if err != nil {
+		failJob(fmt.Errorf("刷新项目失败：%w", err))
+		return
+	}
+	kept := make([]cue, 0, len(latestProj.Cues)+len(generated))
+	for _, existing := range latestProj.Cues {
+		if params.ReplaceCueID != "" && existing.ID == params.ReplaceCueID {
+			continue
+		}
+		kept = append(kept, existing)
+	}
+	kept = append(kept, generated...)
+	slices.SortFunc(kept, func(a, b cue) int {
+		if c := cmp.Compare(a.DisplayStart, b.DisplayStart); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	latestProj.Cues = kept
+	latestProj.Speakers = mergeDiscoveredSpeakers(latestProj.Speakers, generated)
+	latestProj.Revision++
+	updated, err := r.store.update(latestProj)
+	if err != nil || !updated {
+		failJob(errors.New("写入区间识别结果时项目发生并发更新，请保存后重试"))
+		return
+	}
+	action := "新增"
+	if params.ReplaceCueID != "" {
+		action = "重识别并生成"
+	}
+	setStage("succeeded", "succeeded", fmt.Sprintf("区间识别完成，已%s %d 条待复核字幕", action, len(generated)))
 }

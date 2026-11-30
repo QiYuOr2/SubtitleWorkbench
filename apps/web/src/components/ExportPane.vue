@@ -64,6 +64,8 @@ function jobBadgeClass(status: string) {
               {{
                 item.kind === "transcribe"
                   ? "提取并识别"
+                  : item.kind === "transcribe_range"
+                    ? "区间识别"
                   : item.kind === "translate"
                     ? "自动翻译"
                     : item.kind === "burn"

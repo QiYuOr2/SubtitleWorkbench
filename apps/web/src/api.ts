@@ -193,8 +193,11 @@ export const api = {
   export: ({ id, revision }: Project) =>
     request<Export>(`/projects/${id}/exports`, "POST", { revision }),
   jobs: (id: string) => request<Job[]>(`/projects/${id}/jobs`),
-  createJob: (id: string, kind: "transcribe" | "translate" | "burn" | "proxy") =>
-    request<Job>(`/projects/${id}/jobs`, "POST", { kind }),
+  createJob: (
+    id: string,
+    kind: "transcribe" | "transcribe_range" | "translate" | "burn" | "proxy",
+    extra?: { start_ms?: number; end_ms?: number; replace_cue_id?: string },
+  ) => request<Job>(`/projects/${id}/jobs`, "POST", { kind, ...extra }),
   cancelJob: (jobId: string) => request<Job>(`/jobs/${jobId}/cancel`, "POST", {}),
   logs: () => request<LogsResponse>("/logs"),
   settings: () => request<Settings>("/settings"),
