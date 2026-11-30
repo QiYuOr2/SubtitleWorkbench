@@ -68,10 +68,11 @@ func nextRevisionOutputPaths(dir, baseName string) (videoPath, assPath string) {
 	if clean == "" {
 		clean = "subtitle"
 	}
-	for idx := 1; idx < 1000; idx++ {
-		suffix := "_修订版"
+	stamp := time.Now().Format("060102-150405")
+	for idx := 1; idx < 100; idx++ {
+		suffix := "_" + stamp
 		if idx > 1 {
-			suffix = fmt.Sprintf("_修订版_%02d", idx)
+			suffix = fmt.Sprintf("_%s_%02d", stamp, idx)
 		}
 		v := filepath.Join(dir, clean+suffix+".mp4")
 		a := filepath.Join(dir, clean+suffix+".ass")
@@ -82,7 +83,7 @@ func nextRevisionOutputPaths(dir, baseName string) (videoPath, assPath string) {
 		}
 	}
 	id := randomID()[:6]
-	return filepath.Join(dir, clean+"_修订版_"+id+".mp4"), filepath.Join(dir, clean+"_修订版_"+id+".ass")
+	return filepath.Join(dir, clean+"_"+stamp+"_"+id+".mp4"), filepath.Join(dir, clean+"_"+stamp+"_"+id+".ass")
 }
 
 func (r *jobRunner) runBurnJob(ctx context.Context, item *job, appendLog func(string), setStage func(string, string, string), failJob func(error)) {

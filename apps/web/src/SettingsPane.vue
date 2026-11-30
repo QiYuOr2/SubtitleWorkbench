@@ -276,7 +276,7 @@ async function submit(action: "save" | "check") {
             <label>
               <span class="label-inline">
                 压制视频输出目录
-                <InfoTip text="留空则保存到应用数据目录的 exports 文件夹；压制时自动以 _修订版 递增命名，绝不覆盖原视频" />
+                <InfoTip text="留空则保存到应用数据目录的 exports 文件夹；压制时文件名自动附加短时间戳（YYMMDD-HHMMSS），绝不覆盖原视频" />
               </span>
               <div class="path-field">
                 <input

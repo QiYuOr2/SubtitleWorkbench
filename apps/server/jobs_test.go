@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -108,14 +109,14 @@ func TestParseTranslationJSON(t *testing.T) {
 func TestNextRevisionOutputPathsAvoidsOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	v1, a1 := nextRevisionOutputPaths(dir, "clip")
-	if filepath.Base(v1) != "clip_修订版.mp4" || filepath.Base(a1) != "clip_修订版.ass" {
-		t.Fatalf("unexpected first revision paths: %s, %s", v1, a1)
+	if !strings.HasPrefix(filepath.Base(v1), "clip_") || !strings.HasSuffix(v1, ".mp4") || !strings.HasSuffix(a1, ".ass") {
+		t.Fatalf("unexpected timestamped paths: %s, %s", v1, a1)
 	}
 	if err := os.WriteFile(v1, []byte("existing"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	v2, a2 := nextRevisionOutputPaths(dir, "clip")
-	if filepath.Base(v2) != "clip_修订版_02.mp4" || filepath.Base(a2) != "clip_修订版_02.ass" {
-		t.Fatalf("unexpected second revision paths: %s, %s", v2, a2)
+	v2, _ := nextRevisionOutputPaths(dir, "clip")
+	if v2 == v1 {
+		t.Fatalf("expected non-colliding second output path, got same: %s", v2)
 	}
 }

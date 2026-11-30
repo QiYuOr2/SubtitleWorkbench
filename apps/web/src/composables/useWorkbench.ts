@@ -417,7 +417,7 @@ export function useWorkbench() {
   const startTranslate = () =>
     startJob("translate", "已开始批量自动翻译，已完成批次会自动保存");
   const startBurn = () =>
-    startJob("burn", "已开始 FFmpeg 压制视频（生成 _修订版，不会覆盖原视频）");
+    startJob("burn", "已开始 FFmpeg 压制视频（文件名自动附加短时间戳，不会覆盖原视频）");
   const startProxy = () =>
     startJob("proxy", "正在后台生成 H.264 审片代理（导出与压制仍使用原视频）");
 
