@@ -1,6 +1,7 @@
 {
   "name": "subtitle-workbench",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "typecheck": "vp -C apps/web exec vue-tsc --noEmit",

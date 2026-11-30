@@ -78,3 +78,69 @@ func TestExportKeepsSavedRevision(t *testing.T) {
 		t.Fatalf("unexpected snapshot: %s", ass)
 	}
 }
+
+func TestCompileASSSortsAndAppliesBilingualStyle(t *testing.T) {
+	item := project{
+		ID:       "p1",
+		Name:     "Bilingual",
+		Revision: 1,
+		Media:    media{Width: 1920, Height: 1080},
+		Style: style{
+			TargetFont:          "Noto Sans SC",
+			TargetSize:          54,
+			TargetColor:         "#FEF08A",
+			SourceFont:          "Noto Sans JP",
+			SourceSize:          34,
+			SourceColor:         "#BAE6FD",
+			Order:               "ja-top",
+			BottomAnchor:        90,
+			BoxOpacity:          70,
+			OutlineWidth:        3,
+			SafeMarginPct:       6,
+			StripTrailingPeriod: true,
+		},
+		Cues: []cue{
+			{ID: "late", SpeechStart: 5000, SpeechEnd: 6000, DisplayStart: 5000, DisplayEnd: 6000, Source: "二番目。", Target: "第二句。"},
+			{ID: "early", SpeechStart: 1000, SpeechEnd: 2000, DisplayStart: 1000, DisplayEnd: 2000, Source: "一番目。", Target: "第一句。"},
+		},
+	}
+
+	ass := compileASS(item)
+	if !strings.Contains(ass, "Style: Target,Noto Sans SC,54,&H008AF0FE,") {
+		t.Fatalf("missing expected Target style line: %s", ass)
+	}
+	earlyPos := strings.Index(ass, "一番目")
+	latePos := strings.Index(ass, "二番目")
+	if earlyPos < 0 || latePos < 0 || earlyPos > latePos {
+		t.Fatalf("expected cues sorted by DisplayStart: %s", ass)
+	}
+	if strings.Contains(ass, "第一句。") || strings.Contains(ass, "一番目。") {
+		t.Fatalf("expected trailing period stripped: %s", ass)
+	}
+	if !strings.Contains(ass, `{\fnNoto Sans JP\fs34\b400\c&H00FDE6BA\bord3}一番目\N{\fnNoto Sans SC\fs54\b600\c&H008AF0FE\bord3}第一句`) {
+		t.Fatalf("expected ja-top order with independent font/size/color: %s", ass)
+	}
+}
+
+func TestCompileASSBoxLayer(t *testing.T) {
+	item := project{
+		ID:       "p-box",
+		Name:     "BoxTest",
+		Revision: 1,
+		Media:    media{Width: 1920, Height: 1080},
+		Style: style{
+			TargetSize: 52, SourceSize: 38, BottomAnchor: 92,
+			ShowBox: true, BoxOpacity: 70, OutlineWidth: 2,
+		},
+		Cues: []cue{{ID: "c1", SpeechStart: 1000, SpeechEnd: 2000, DisplayStart: 1000, DisplayEnd: 2000, Source: "原文", Target: "译文"}},
+	}
+	withBox := compileASS(item)
+	if !strings.Contains(withBox, "Dialogue: 0,0:00:01.00,0:00:02.00,Box,") || !strings.Contains(withBox, `\1a&H4C&\p1}m 0 0 l 1728 0`) {
+		t.Fatalf("expected Box layer when ShowBox=true: %s", withBox)
+	}
+	item.Style.ShowBox = false
+	withoutBox := compileASS(item)
+	if strings.Contains(withoutBox, "Dialogue: 0,0:00:01.00,0:00:02.00,Box,") {
+		t.Fatalf("expected no Box dialogue when ShowBox=false: %s", withoutBox)
+	}
+}

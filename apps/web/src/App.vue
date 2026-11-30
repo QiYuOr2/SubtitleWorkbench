@@ -1,466 +1,374 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { api, type Export, type Project, type ProjectSummary } from "./api";
-import CueEditor from "./CueEditor.vue";
+import CueEditor from "./components/CueEditor.vue";
+import CueList from "./components/CueList.vue";
+import ExportPane from "./components/ExportPane.vue";
+import NewProjectDialog from "./components/NewProjectDialog.vue";
+import ProjectHeader from "./components/ProjectHeader.vue";
+import SpeakersPane from "./components/SpeakersPane.vue";
+import StylePane from "./components/StylePane.vue";
+import TimelineDock from "./components/TimelineDock.vue";
+import { useWorkbench } from "./composables/useWorkbench";
+import { eventToShortcut, loadShortcuts, type ShortcutConfig } from "./shortcuts";
 import MediaPane from "./MediaPane.vue";
 import SettingsPane from "./SettingsPane.vue";
 import UiIcon from "./UiIcon.vue";
-import { emptyCue, parseCues, reviews, timecode } from "./subtitles";
 
-const projects = ref<ProjectSummary[]>([]);
-const project = ref<Project>();
-const exports = ref<Export[]>([]);
-const selectedID = ref("");
-const selected = computed(() => project.value?.cues.find((cue) => cue.id === selectedID.value));
-const orderedCues = computed(() =>
-  (project.value?.cues ?? []).slice().sort((a, b) => a.display_start_ms - b.display_start_ms),
-);
-const view = ref<"project" | "settings">("project");
-const panel = ref<"cues" | "style" | "exports">("cues");
-const busy = ref(false);
-const online = ref(false);
-const dirty = ref(false);
-const error = ref("");
-const notice = ref("");
-const currentTime = ref(0);
-const newProject = ref<HTMLDialogElement>();
+const wb = useWorkbench();
 const mediaPane = ref<InstanceType<typeof MediaPane>>();
-const upload = ref<HTMLInputElement>();
-const name = ref("");
-const mediaPath = ref("");
-const createError = ref("");
+const newDialog = ref<InstanceType<typeof NewProjectDialog>>();
+const shortcuts = ref<ShortcutConfig>(loadShortcuts());
 
-async function run(action: () => Promise<void>, dialog = false) {
-  if (busy.value) return;
-  busy.value = true;
-  error.value = "";
-  createError.value = "";
-  notice.value = "";
-  try {
-    await action();
-    online.value = true;
-  } catch (failure) {
-    const message = failure instanceof Error ? failure.message : String(failure);
-    if (dialog) createError.value = message;
-    else error.value = message;
-  } finally {
-    busy.value = false;
+const selectedIndex = computed(() =>
+  wb.orderedCues.value.findIndex((item) => item.id === wb.selectedID.value),
+);
+const hasPrevCue = computed(() => selectedIndex.value > 0);
+const hasNextCue = computed(
+  () => selectedIndex.value >= 0 && selectedIndex.value < wb.orderedCues.value.length - 1,
+);
+
+function stepCue(delta: number) {
+  const list = wb.orderedCues.value;
+  if (!list.length) return;
+  const idx = selectedIndex.value;
+  const nextIdx = idx < 0 ? 0 : idx + delta;
+  if (nextIdx < 0 || nextIdx >= list.length) return;
+  selectCue(list[nextIdx].id);
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (wb.view.value !== "project" || !wb.project.value) return;
+  if (
+    (event.code === "Space" || event.key === " ") &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.repeat
+  ) {
+    const el = document.activeElement as HTMLElement | null;
+    const tag = el?.tagName;
+    const inForm =
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      !!el?.isContentEditable ||
+      !!el?.closest("dialog[open]");
+    if (!inForm) {
+      event.preventDefault();
+      void mediaPane.value?.togglePlayback();
+      return;
+    }
   }
-}
-
-function applyProject(item: Project, records: Export[]) {
-  project.value = item;
-  exports.value = records;
-  view.value = "project";
-  panel.value = "cues";
-  currentTime.value = 0;
-  dirty.value = false;
-  selectedID.value = "";
-}
-
-function canSwitch() {
-  return !dirty.value || window.confirm("放弃当前项目未保存的修改？");
-}
-
-async function load() {
-  await run(async () => {
-    projects.value = await api.projects();
-    const latest = projects.value[0];
-    if (latest) applyProject(await api.project(latest.id), await api.exports(latest.id));
-  });
-}
-
-function selectProject(id: string) {
-  if (project.value?.id === id) {
-    view.value = "project";
-    return;
+  const combo = eventToShortcut(event);
+  if (!combo) return;
+  if (combo === shortcuts.value.nextCue) {
+    event.preventDefault();
+    stepCue(1);
+  } else if (combo === shortcuts.value.prevCue) {
+    event.preventDefault();
+    stepCue(-1);
   }
-  if (!canSwitch()) return;
-  void run(async () => {
-    applyProject(await api.project(id), await api.exports(id));
-  });
-}
-
-function showNew() {
-  createError.value = "";
-  name.value = "";
-  mediaPath.value = "";
-  newProject.value?.showModal();
-}
-
-function createProject() {
-  if (!canSwitch()) return;
-  void run(async () => {
-    const item = await api.create(name.value, mediaPath.value);
-    projects.value.unshift({ id: item.id, name: item.name, revision: item.revision });
-    applyProject(item, []);
-    newProject.value?.close();
-  }, true);
 }
 
 function selectCue(id: string) {
-  selectedID.value = id;
-  const cue = project.value?.cues.find((item) => item.id === id);
+  wb.selectedID.value = id;
+  const cue = wb.project.value?.cues.find((item) => item.id === id);
   if (cue) mediaPane.value?.seek(cue.display_start_ms);
 }
 
+function handleTimeUpdate(ms: number) {
+  wb.currentTime.value = ms;
+  const active = wb.orderedCues.value.find(
+    (cue) => cue.display_start_ms <= ms && ms < cue.display_end_ms,
+  );
+  if (!active || active.id === wb.selectedID.value) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  wb.selectedID.value = active.id;
+}
+
 function addCue() {
-  if (!project.value) return;
-  const duration = project.value.media.duration_ms;
-  const start = Math.min(currentTime.value, Math.max(0, duration - 10));
-  const cue = emptyCue(start, Math.min(start + 2000, duration));
-  project.value.cues.push(cue);
-  selectCue(cue.id);
-  dirty.value = true;
+  const cue = wb.addCue();
+  if (cue) mediaPane.value?.seek(cue.display_start_ms);
 }
 
-function removeCue() {
-  if (!project.value) return;
-  project.value.cues = project.value.cues.filter((cue) => cue.id !== selectedID.value);
-  selectedID.value = "";
-  dirty.value = true;
+function openNewProject() {
+  wb.createError.value = "";
+  newDialog.value?.open();
 }
 
-async function importCues(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file || !project.value) return;
-  const activeID = project.value.id;
-  await run(async () => {
-    if (file.size > 8 * 1024 * 1024) throw new Error("字幕文件须小于 8 MB");
-    const cues = parseCues(await file.text());
-    if (project.value?.id !== activeID) return;
-    if (project.value.cues.length + cues.length > 10000)
-      throw new Error("项目最多保存 10,000 条字幕");
-    const ids = new Set(project.value.cues.map((cue) => cue.id));
-    for (const cue of cues) {
-      if (!cue.id.trim() || ids.has(cue.id)) throw new Error("字幕 ID 为空或与其他字幕重复");
-      ids.add(cue.id);
-    }
-    project.value.cues.push(...cues);
-    selectCue(cues[0].id);
-    dirty.value = true;
-    notice.value = `已导入 ${cues.length} 条字幕，请保存`;
-  });
+async function handleCreateProject(name: string, mediaPath: string) {
+  const created = await wb.createProject(name, mediaPath);
+  if (created) newDialog.value?.close();
 }
 
-async function save() {
-  if (!project.value || !dirty.value) return;
-  project.value = await api.save(project.value);
-  dirty.value = false;
-}
-
-function exportASS() {
-  void run(async () => {
-    await save();
-    if (!project.value) return;
-    const record = await api.export(project.value);
-    exports.value.unshift(record);
-    panel.value = "exports";
-    notice.value = "ASS 已生成";
-  });
+function toggleSettings() {
+  wb.view.value = wb.view.value === "settings" ? "project" : "settings";
+  if (wb.view.value === "settings") wb.currentTime.value = 0;
+  else shortcuts.value = loadShortcuts();
 }
 
 function warnBeforeClose(event: BeforeUnloadEvent) {
-  if (dirty.value) event.preventDefault();
+  if (wb.dirty.value) event.preventDefault();
 }
 
 onMounted(() => {
   window.addEventListener("beforeunload", warnBeforeClose);
-  void load();
+  window.addEventListener("keydown", handleKeydown);
+  void wb.load();
 });
-onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose));
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", warnBeforeClose);
+  window.removeEventListener("keydown", handleKeydown);
+});
 </script>
 
 <template>
-  <div class="app-layout">
-    <aside class="sidebar" aria-label="导航">
-      <div class="brand">
-        <span class="brand-icon"><UiIcon name="Subtitles" /></span><span>字幕工作台</span>
+  <div class="min-h-screen lg:h-screen flex flex-col">
+    <ProjectHeader
+      :projects="wb.projects.value"
+      :project="wb.project.value"
+      :view="wb.view.value"
+      :busy="wb.busy.value"
+      :dirty="wb.dirty.value"
+      :has-active-job="!!wb.activeJob.value"
+      :can-undo="wb.canUndo.value"
+      :can-redo="wb.canRedo.value"
+      @select-project="wb.selectProject"
+      @open-new="openNewProject"
+      @open-settings="toggleSettings"
+      @transcribe="wb.startTranscribe"
+      @translate="wb.startTranslate"
+      @undo="wb.undo"
+      @redo="wb.redo"
+      @save="wb.run(wb.save)"
+      @export-ass="wb.exportASS"
+    />
+
+    <div
+      v-if="wb.activeJob.value"
+      class="flex flex-col items-stretch gap-1.5 px-4 py-2 bg-accent-subtle text-accent border-b border-line text-13px"
+      role="status"
+    >
+      <div class="flex items-center gap-2">
+        <UiIcon name="AudioLines" />
+        <span class="flex-1 min-w-0 break-words">{{ wb.activeJob.value.message }}</span>
+        <span v-if="wb.activeJob.value.progress > 0" class="tabular-nums text-12px font-semibold">
+          {{ wb.activeJob.value.progress }}%
+        </span>
+        <button
+          class="btn btn-outline btn-sm"
+          type="button"
+          :disabled="wb.activeJob.value.status === 'cancelling'"
+          @click="wb.cancelActiveJob"
+        >
+          取消
+        </button>
       </div>
-      <div class="sidebar-content">
-        <div class="sidebar-heading">
-          <span>项目</span>
-          <button
-            class="btn ghost icon-button"
-            type="button"
-            aria-label="新建项目"
-            title="新建项目"
-            :disabled="busy"
-            @click="showNew"
-          >
-            <UiIcon name="Plus" />
-          </button>
-        </div>
-        <ul v-if="projects.length" class="project-list">
-          <li v-for="item in projects" :key="item.id">
-            <button
-              class="nav-item"
-              type="button"
-              :disabled="busy"
-              :aria-current="project?.id === item.id && view === 'project' ? 'page' : undefined"
-              @click="selectProject(item.id)"
-            >
-              <UiIcon name="Folder" /><span>{{ item.name }}</span>
-            </button>
-          </li>
-        </ul>
+      <div class="h-1.25 rounded-full bg-accent/16 overflow-hidden" aria-hidden="true">
+        <div
+          class="h-full rounded-full bg-accent transition-[width] duration-280 ease-out"
+          :class="{ 'w-32% animate-[job-slide_1.2s_ease-in-out_infinite]': wb.activeJob.value.progress <= 0 }"
+          :style="wb.activeJob.value.progress > 0 ? { width: `${wb.activeJob.value.progress}%` } : undefined"
+        />
       </div>
-      <button
-        class="nav-item nav-settings"
-        type="button"
-        :disabled="busy"
-        :aria-current="view === 'settings' ? 'page' : undefined"
-        @click="
-          view = 'settings';
-          currentTime = 0;
-        "
-      >
-        <UiIcon name="Settings" /><span>设置</span>
+    </div>
+
+    <p
+      v-if="wb.error.value"
+      class="flex items-center gap-2 px-4 py-2 bg-subtle border-b border-line text-13px"
+      role="alert"
+    >
+      <UiIcon name="CircleAlert" />{{ wb.error.value }}
+      <button v-if="!wb.online.value" class="btn btn-outline btn-sm" type="button" @click="wb.load">
+        重试连接
       </button>
-    </aside>
+    </p>
+    <p
+      v-if="wb.notice.value"
+      class="flex items-center gap-2 px-4 py-2 bg-accent-subtle text-accent border-b border-line text-13px"
+      role="status"
+    >
+      {{ wb.notice.value }}
+    </p>
 
-    <main v-if="view === 'settings'" class="main-content"><SettingsPane /></main>
-    <main v-else class="main-content">
-      <header class="page-header">
-        <div class="page-title">
-          <h1>{{ project?.name ?? "本地项目" }}</h1>
-        </div>
-        <div v-if="project" class="actions">
-          <span class="save-status muted" role="status">{{
-            dirty ? "有未保存修改" : `已保存 · 修订 ${project.revision}`
-          }}</span>
-          <button class="btn outline" type="button" :disabled="!dirty || busy" @click="run(save)">
-            保存
-          </button>
-          <button
-            class="btn primary"
-            type="button"
-            :disabled="!project.cues.length || busy"
-            @click="exportASS"
-          >
-            <UiIcon name="Download" /> 导出 ASS
-          </button>
-        </div>
-      </header>
-      <p v-if="error" class="message" role="alert">
-        <UiIcon name="CircleAlert" />{{ error }}
-        <button v-if="!online" class="btn outline" type="button" @click="load">重试连接</button>
-      </p>
-      <p v-if="notice" class="message notice" role="status">{{ notice }}</p>
+    <main v-if="wb.view.value === 'settings'" class="flex-1 overflow-y-auto px-8 py-6">
+      <SettingsPane @close="toggleSettings" />
+    </main>
 
-      <div v-if="project" class="workspace" :aria-busy="busy">
+    <template v-else-if="wb.project.value">
+      <main
+        class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_410px] xl:grid-cols-[minmax(0,1fr)_440px]"
+        :aria-busy="wb.busy.value"
+      >
         <MediaPane
           ref="mediaPane"
-          :key="project.id"
-          :project="project"
-          :selectedID="selectedID"
-          @select="selectCue"
-          @time="currentTime = $event"
+          :key="`${wb.project.value.id}-${wb.mediaReloadKey.value}`"
+          :project="wb.project.value"
+          :selectedID="wb.selectedID.value"
+          :media-reload-key="wb.mediaReloadKey.value"
+          :has-active-job="!!wb.activeJob.value"
+        :recent-cue-ids="wb.recentCueIds.value"
+          @time="handleTimeUpdate"
+          @update-anchor="wb.updateStyle({ bottom_anchor: $event }, false)"
+          @generate-proxy="wb.startProxy"
         />
-        <fieldset class="workspace-controls" :disabled="busy">
-          <legend class="sr-only">字幕工作区</legend>
-          <div class="panel-navigation" role="group" aria-label="工作区面板">
-            <button
-              class="btn ghost"
-              type="button"
-              :aria-pressed="panel === 'cues'"
-              @click="panel = 'cues'"
-            >
-              字幕
-            </button>
-            <button
-              class="btn ghost"
-              type="button"
-              :aria-pressed="panel === 'style'"
-              @click="panel = 'style'"
-            >
-              样式
-            </button>
-            <button
-              class="btn ghost"
-              type="button"
-              :aria-pressed="panel === 'exports'"
-              @click="panel = 'exports'"
-            >
-              导出记录
-            </button>
-          </div>
-          <template v-if="panel === 'cues'">
-            <section aria-labelledby="subtitles-heading">
-              <div class="section-heading list-heading">
-                <h2 id="subtitles-heading">
-                  双语字幕 <span class="count muted">{{ project.cues.length }}</span>
-                </h2>
-                <div class="actions">
-                  <input
-                    ref="upload"
-                    type="file"
-                    hidden
-                    accept=".json,application/json"
-                    @change="importCues"
-                  />
-                  <button class="btn ghost" type="button" @click="upload?.click()">
-                    <UiIcon name="Upload" /> 导入 JSON
-                  </button>
-                  <button class="btn outline" type="button" @click="addCue">
-                    <UiIcon name="Plus" /> 添加
-                  </button>
-                </div>
-              </div>
-              <div v-if="orderedCues.length" class="cue-list-scroll">
-                <table class="cue-list">
-                  <thead>
-                    <tr>
-                      <th scope="col">显示起点</th>
-                      <th scope="col">译文 / 原文</th>
-                      <th scope="col">译文审核</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr
-                      v-for="cue in orderedCues"
-                      :key="cue.id"
-                      :class="{ 'is-selected': cue.id === selectedID }"
-                      @click="selectCue(cue.id)"
-                    >
-                      <td>
-                        <button
-                          class="cue-time mono"
-                          type="button"
-                          :aria-pressed="cue.id === selectedID"
-                          @click.stop="selectCue(cue.id)"
-                        >
-                          {{ timecode(cue.display_start_ms) }}
-                        </button>
-                      </td>
-                      <td>
-                        <span class="cue-line">{{
-                          cue.target_text || cue.source_text || "空白字幕"
-                        }}</span
-                        ><span v-if="cue.target_text && cue.source_text" class="cue-line muted">{{
-                          cue.source_text
-                        }}</span>
-                      </td>
-                      <td class="muted">{{ reviews[cue.review.translation] }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div v-else class="cue-empty muted">添加字幕，或导入已有的 JSON。</div>
-            </section>
-            <CueEditor
-              v-if="selected"
-              :key="selected.id"
-              :cue="selected"
-              @edit="dirty = true"
-              @remove="removeCue"
-            />
-          </template>
-          <section v-else-if="panel === 'style'" class="style-pane" aria-labelledby="style-heading">
-            <h2 id="style-heading">字幕样式</h2>
-            <div class="field-grid">
-              <label
-                >译文字号（px）
-                <input
-                  v-model.number="project.style.target_size"
-                  type="number"
-                  min="16"
-                  max="200"
-                  @change="dirty = true"
-              /></label>
-              <label
-                >原文字号（px）
-                <input
-                  v-model.number="project.style.source_size"
-                  type="number"
-                  min="12"
-                  max="200"
-                  @change="dirty = true"
-              /></label>
-            </div>
-            <label
-              >底部锚点（从画面顶部计） <output>{{ project.style.bottom_anchor }}%</output>
-              <input
-                v-model.number="project.style.bottom_anchor"
-                type="range"
-                min="50"
-                max="99"
-                @input="dirty = true"
-              />
-            </label>
-          </section>
-          <section v-else class="export-pane" aria-labelledby="exports-heading">
-            <h2 id="exports-heading">导出记录</h2>
-            <p v-if="!exports.length" class="muted">暂无导出记录</p>
-            <ul v-else class="export-list">
-              <li v-for="record in exports" :key="record.id">
-                <a class="export-link" :href="`/api/exports/${record.id}`" download
-                  ><UiIcon name="Download" /><span>{{ record.name }}</span></a
-                >
-                <time class="muted mono" :datetime="record.created_at">{{
-                  new Date(record.created_at).toLocaleString()
-                }}</time>
-              </li>
-            </ul>
-          </section>
-        </fieldset>
-      </div>
 
-      <section v-else-if="online" class="empty-projects" aria-labelledby="empty-heading">
-        <span class="empty-icon"><UiIcon name="Film" /></span>
-        <h2 id="empty-heading">还没有项目</h2>
-        <button class="btn primary" type="button" :disabled="busy" @click="showNew">
+        <fieldset
+          class="p-0 border-0 m-0 flex flex-col min-w-0 min-h-0 bg-white"
+          :disabled="wb.busy.value"
+        >
+          <legend class="sr-only">字幕工作区</legend>
+          <div class="px-4 py-2.5 border-b border-line shrink-0">
+            <div class="seg-tabs" role="group" aria-label="工作区面板">
+              <button
+                class="seg-tab"
+                type="button"
+                :aria-pressed="wb.panel.value === 'cues'"
+                @click="wb.panel.value = 'cues'"
+              >
+                字幕 <span class="tabular-nums">{{ wb.project.value.cues.length }}</span>
+              </button>
+              <button
+                class="seg-tab"
+                type="button"
+                :aria-pressed="wb.panel.value === 'style'"
+                @click="wb.panel.value = 'style'"
+              >
+                样式
+              </button>
+              <button
+                class="seg-tab"
+                type="button"
+                :aria-pressed="wb.panel.value === 'speakers'"
+                @click="wb.panel.value = 'speakers'"
+              >
+                角色
+              </button>
+              <button
+                class="seg-tab"
+                type="button"
+                :aria-pressed="wb.panel.value === 'exports'"
+                @click="wb.panel.value = 'exports'"
+              >
+                导出与任务
+              </button>
+            </div>
+          </div>
+
+          <div class="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 flex flex-col gap-3">
+            <template v-if="wb.panel.value === 'cues'">
+              <CueList
+                :cues="wb.orderedCues.value"
+                :speakers="wb.project.value.speakers"
+                :selected-i-d="wb.selectedID.value"
+                :strip-trailing-period="wb.project.value.style.strip_trailing_period"
+                :has-active-job="!!wb.activeJob.value"
+                :recent-cue-ids="wb.recentCueIds.value"
+                @select="selectCue"
+                @add="addCue"
+                @import-file="wb.importCuesFromFile"
+                @toggle-strip-period="wb.updateStyle({ strip_trailing_period: $event })"
+                @delete-cue="wb.removeCueById"
+                @retranscribe-cue="(cue) => wb.startTranscribeRange(cue.display_start_ms, cue.display_end_ms, cue.id)"
+              />
+              <CueEditor
+                v-if="wb.selected.value"
+                :key="wb.selected.value.id"
+                :project-id="wb.project.value.id"
+                :cue="wb.selected.value"
+                :speakers="wb.project.value.speakers"
+                :has-prev="hasPrevCue"
+                :has-next="hasNextCue"
+                :prev-shortcut="shortcuts.prevCue"
+                :next-shortcut="shortcuts.nextCue"
+                @update="wb.updateCue(wb.selected.value.id, $event)"
+                @remove="wb.removeSelectedCue"
+                @prev="stepCue(-1)"
+                @next="stepCue(1)"
+              />
+            </template>
+
+            <StylePane
+              v-else-if="wb.panel.value === 'style'"
+              :global-style="wb.project.value.style"
+              :speakers="wb.project.value.speakers"
+              :selected-cue="wb.selected.value"
+              @update-global="(patch, track) => wb.updateStyle(patch, track)"
+              @update-speaker-style="(id, ov, track) => wb.updateSpeaker(id, { style_override: ov }, track)"
+              @update-cue-style="(id, ov, track) => wb.updateCue(id, { style_override: ov }, track)"
+            />
+
+            <SpeakersPane
+              v-else-if="wb.panel.value === 'speakers'"
+              :speakers="wb.project.value.speakers"
+              :style="wb.project.value.style"
+              @add-speaker="wb.addSpeaker"
+              @update-speaker="(id, patch, track) => wb.updateSpeaker(id, patch, track)"
+              @remove-speaker="wb.removeSpeaker"
+              @update-style="(patch) => wb.updateStyle(patch)"
+            />
+
+            <ExportPane
+              v-else
+              :project-id="wb.project.value.id"
+              :exports="wb.exports.value"
+              :jobs="wb.jobs.value"
+              :has-video="!!wb.project.value.media.video_codec"
+              :has-cues="wb.project.value.cues.length > 0"
+              :has-active-job="!!wb.activeJob.value"
+              @cancel-job="wb.cancelActiveJob"
+              @burn-video="wb.startBurn"
+              @delete-project="wb.deleteCurrentProject"
+            />
+          </div>
+        </fieldset>
+      </main>
+
+      <TimelineDock
+        :project-id="wb.project.value.id"
+        :cues="wb.orderedCues.value"
+        :duration="wb.project.value.media.duration_ms"
+        :current-time="wb.currentTime.value"
+        :selected-i-d="wb.selectedID.value"
+        :timing-mode="wb.timingMode.value"
+        :has-active-job="!!wb.activeJob.value"
+        @select="selectCue"
+        @seek="mediaPane?.seek($event)"
+        @set-timing-mode="wb.setTimingMode"
+        @update-cue-timing="(id, patch, track) => { wb.selectedID.value = id; wb.updateCue(id, patch, track); }"
+        @shift-all="wb.shiftUnlockedCues"
+        @create-range="(s, e) => { mediaPane?.seek(s); void wb.startTranscribeRange(s, e); }"
+        @create-blank-range="(s, e) => { mediaPane?.seek(s); wb.addBlankCueInRange(s, e); }"
+        @delete-cue="wb.removeCueById"
+        @retranscribe-cue="(cue) => wb.startTranscribeRange(cue.display_start_ms, cue.display_end_ms, cue.id)"
+        @split="wb.splitSelectedCue"
+        @merge="wb.mergeWithNextCue"
+      />
+    </template>
+
+    <main v-else class="flex-1 overflow-y-auto px-8 py-6">
+      <section
+        v-if="wb.online.value"
+        class="min-h-90 flex flex-col items-center justify-center gap-2 bg-[#fafafa] rounded-xl border border-dashed border-field p-6 text-center"
+        aria-labelledby="empty-heading"
+      >
+        <span class="size-12 grid place-items-center rounded-lg bg-white border border-line mb-1 text-muted">
+          <UiIcon name="Film" />
+        </span>
+        <h2 id="empty-heading" class="text-18px font-semibold">还没有项目</h2>
+        <button class="btn btn-primary" type="button" :disabled="wb.busy.value" @click="openNewProject">
           <UiIcon name="Plus" /> 新建项目
         </button>
       </section>
-      <p v-else-if="busy" class="muted" role="status">正在连接本地服务…</p>
+      <p v-else-if="wb.busy.value" class="text-muted" role="status">正在连接本地服务…</p>
     </main>
 
-    <dialog ref="newProject" aria-labelledby="new-title" @cancel="busy && $event.preventDefault()">
-      <form class="dialog-form" @submit.prevent="createProject">
-        <div class="section-heading">
-          <h2 id="new-title">新建项目</h2>
-          <button
-            class="btn ghost icon-button"
-            type="button"
-            :disabled="busy"
-            aria-label="关闭"
-            @click="newProject?.close()"
-          >
-            <UiIcon name="X" />
-          </button>
-        </div>
-        <label
-          >项目名称
-          <input
-            v-model="name"
-            :disabled="busy"
-            placeholder="默认使用媒体文件名"
-            maxlength="80"
-            autofocus
-        /></label>
-        <label
-          >本机媒体路径
-          <input
-            v-model="mediaPath"
-            :disabled="busy"
-            placeholder="例如 D:\Videos\clip.mp4"
-            required
-        /></label>
-        <p v-if="createError" class="message" role="alert">
-          <UiIcon name="CircleAlert" />{{ createError }}
-        </p>
-        <div class="actions dialog-actions">
-          <button class="btn outline" type="button" :disabled="busy" @click="newProject?.close()">
-            取消
-          </button>
-          <button class="btn primary" type="submit" :disabled="busy">
-            {{ busy ? "正在检测…" : "创建项目" }}
-          </button>
-        </div>
-      </form>
-    </dialog>
+    <NewProjectDialog
+      ref="newDialog"
+      :busy="wb.busy.value"
+      :error="wb.createError.value"
+      @create="handleCreateProject"
+    />
   </div>
 </template>

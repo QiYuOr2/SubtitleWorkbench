@@ -1,76 +1,72 @@
-# 字幕工作台
+# 本地双语字幕工作台
 
-在 Windows 上本地运行的双语字幕校对工具。前端使用 Vue 3、TypeScript、Vite+ 和 Kubai Icons，Go 后端提供本地 API 和 SQLite 持久化。
+[![License: MIT](https://img.shields.io/badge/License-MIT-4c50a1.svg)](LICENSE)
+[![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8.svg)](https://go.dev/)
+[![Vue](https://img.shields.io/badge/Vue-3.5-42B883.svg)](https://vuejs.org/)
+[![UnoCSS](https://img.shields.io/badge/UnoCSS-presetWind4-333333.svg)](https://unocss.dev/)
+[![Platform](https://img.shields.io/badge/Platform-Windows-0078D6.svg)](#快速开始)
 
-## 当前可用
+运行在 Windows 本地的日→中双语字幕校对、排版与压制工具。Go 单文件后端内嵌 Vue 3 前端与 SQLite，本地离线优先。
 
-- 从本机媒体的绝对路径创建项目。ffprobe 读取时长、尺寸和音视频编码，浏览器通过项目 ID 播放可解码的素材并支持拖动定位。
-- 手工添加、编辑和移除字幕，或追加导入 JSON。分别保存语音区间、显示区间、原文、译文、角色与审核状态。原文变动后，未同步修改的译文标为可能过期。
-- 设置中检测 FFmpeg、ffprobe 的版本和路径。校对时可调整中日文的字号和字幕块底部锚点。
-- 每次 ASS 导出都冻结当前字幕与样式，保存独立的导出记录。重开应用后可下载原有修订。源媒体仍引用原路径。
+![界面预览](docs/assets/preview.jpg)
 
-后续阶段包括 ASS 导入、媒体上传与转码代理、自动转写、说话人分离、翻译适配器，以及基于 FFmpeg 的验收预览、压制和任务队列。当前预览由浏览器绘制，ASS 的字体和换行以 libass 渲染为准。
+## 核心特性
 
-## Windows 独立运行
+- **可缩放时间轴与高精度波形**：支持 `1×–12×` 缩放（`Ctrl + 滚轮`）、动态时间刻度尺与 4000 点多级细化波形；字幕块支持拖拽平移、边缘缩放、拆句、合并、整轨平移、三种接续模式及右键菜单（本段重识别 / 删除）。
+- **审片预览与 FFmpeg 验收帧**：支持空格键播放/暂停、循环当前句、倍速播放、自定义上下句快捷键、H.264 审片代理，以及实时 `libass` 验收帧对比。
+- **本地离线识别与框选补录**：支持 [Faster-Whisper-XXL](https://github.com/Purfview/whisper-standalone-win/releases) 与本地 `faster-whisper`，支持说话人分离、时间轴框选区间自动分段识别（含人声增强重试与空白字幕兜底）及「新识别」高亮定位。
+- **上下文自动翻译**：兼容任意 OpenAI `/chat/completions` 接口与术语表，采用不可变前缀 + 追加式多轮对话兼顾语境连贯与缓存命中。
+- **三级级联样式与底框**：支持「全部字幕 → 按角色 → 当前字幕」覆盖、满宽/紧贴文字半透明底框，导出与压制均以短时间戳落盘，绝不覆盖原视频。
 
-在仓库根目录双击 `Start-SubtitleWorkbench.cmd`。首次启动会按锁文件安装前端依赖、构建 Windows 程序并打开浏览器。后续双击会直接启动已构建的程序，地址为 `http://127.0.0.1:8765`。
+## 快速开始
 
-首次从源码构建需准备 `vp` 和 Go 1.24.4 或更新版本。Vite+ 使用 Node.js 22.18+、24.11+ 或 26+（对应受支持主版本）。拉取代码更新后，可运行以下命令刷新发布程序：
+### 环境要求
+- 运行：Windows 10 / 11 + [FFmpeg](https://ffmpeg.org/download.html)（含 `ffprobe`）
+- 构建：[Go 1.24.4+](https://go.dev/dl/)、Node.js（`^22.18.0 || ^24.11.0 || >=26.0.0`）、`pnpm`、`vite-plus`（`vp`）
+
+### 构建与运行
 
 ```powershell
-vp install --frozen-lockfile
+# 安装依赖
+pnpm install --frozen-lockfile
+
+# 开发模式（http://127.0.0.1:5173）
+vp run dev
+
+# 打包 Windows 独立发布版（输出至 dist/SubtitleWorkbench/）
 vp run release:windows
 ```
 
-`dist/SubtitleWorkbench/` 是可独立运行的发布目录。双击目录中的 `Start-SubtitleWorkbench.cmd` 即可启动。EXE 内嵌前端、API 和 SQLite，运行时只需浏览器，媒体探测需安装 ffprobe 或在设置中指定其路径。默认数据位置为 `%LOCALAPPDATA%\SubtitleWorkbench\app.sqlite`。若需便携运行，可在发布目录打开终端并运行：
+双击根目录或发布目录中的 `Start-SubtitleWorkbench.cmd` 即可启动（默认 `http://127.0.0.1:8765`，数据存于 `%LOCALAPPDATA%\SubtitleWorkbench\`）。便携运行可使用：
 
 ```powershell
 .\SubtitleWorkbench.exe -open -data .\data
 ```
 
-关闭启动窗口会结束服务。再次启动后可恢复已保存的项目、审核状态与导出记录。
+## 可选工具配置
 
-## 开发
+在右上角「设置」中按需配置：
 
-```powershell
-vp install --frozen-lockfile
-vp run dev
-```
+| 功能 | 工具 / 服务 | 官方地址 |
+| --- | --- | --- |
+| 媒体探测、波形、验收帧与压制 | FFmpeg / ffprobe | [FFmpeg 官方下载](https://ffmpeg.org/download.html) |
+| 本地语音识别 | Faster-Whisper-XXL | [GitHub Releases](https://github.com/Purfview/whisper-standalone-win/releases) |
+| Whisper 模型 | CTranslate2 本地模型目录 | [Systran faster-whisper](https://huggingface.co/collections/Systran/faster-whisper)（[large-v2](https://huggingface.co/Systran/faster-whisper-large-v2) / [large-v3](https://huggingface.co/Systran/faster-whisper-large-v3)） |
+| 自动翻译 | 本地 Ollama / vLLM 或远程 OpenAI API | 在「设置 → 自动翻译」填写接口与术语表 |
 
-`vp run dev` 会构建并启动 Go API，同时启动带热更新的 Vue 前端，自动打开 `http://127.0.0.1:5173`。API 由开发服务器转发，按 Ctrl+C 一起停止。开发数据单独存放在仓库的 `.dev-data.local/` 中。修改 Go 代码后重启该命令。
+## 安全与隐私
 
-```powershell
-vp check
-vp run typecheck
-go test ./...
-go vet ./...
-```
+- 仅监听 `127.0.0.1`，不对外网暴露端口。
+- 翻译 API Key 仅存本机 SQLite，前端不回显明文、不写入日志。
+- 源媒体只读引用，压制与导出均生成新文件，不覆盖原视频。
 
-## JSON 导入格式
+## 目录结构
 
-导入 UTF-8 JSON 数组，时间单位为整数毫秒。省略显示时间时沿用语音时间，省略 ID 时自动生成。ID 在同一个项目内须唯一。
+- `apps/server/`：Go API、SQLite、FFmpeg、ASR、翻译与 ASS 编译
+- `apps/web/`：Vue 3 + TypeScript + UnoCSS 前端
+- `scripts/`：Windows 构建与启动脚本
+- `docs/`：技术方案与预览图
 
-```json
-[
-  {
-    "id": "cue-1",
-    "speech_start_ms": 1000,
-    "speech_end_ms": 2500,
-    "display_start_ms": 1000,
-    "display_end_ms": 2800,
-    "speaker": "示例角色",
-    "source_text": "こんにちは。",
-    "target_text": "你好。",
-    "review": { "source": "pending", "translation": "pending", "speaker": "pending" }
-  }
-]
-```
+## 开源协议
 
-ASS 将时间统一四舍五入到厘秒，共用边界保持一致。导出时正文中的反斜杠和花括号转成全角，以免被解释成 ASS 控制字符。原始文本保存在项目和修订快照中。
-
-## 仓库结构
-
-- `apps/web/` 存放 Vue 工作区和界面样式。
-- `apps/server/` 存放 Go API、媒体探测、SQLite 和 ASS 编译。
-- `scripts/` 存放 Windows 构建与启动脚本。
-- [技术方案](docs/本地双语字幕工作台_技术方案.md)、[独立运行流程](docs/字幕工作台_独立运行与复用流程_v3.md) 和 [界面规范](DESIGN.md)。
+[MIT License](LICENSE)

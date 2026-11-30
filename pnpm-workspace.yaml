@@ -9,5 +9,7 @@ peerDependencyRules:
   # This Vite+ core version bundles Vite 8.3.7.
   allowedVersions:
     "@vitejs/plugin-vue>vite": 1.6.0
+    "@unocss/vite>vite": 1.6.0
+    "unocss>vite": 1.6.0
     "@vitest/mocker>vite": 1.6.0
     "vitest>vite": 1.6.0

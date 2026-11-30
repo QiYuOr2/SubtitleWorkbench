@@ -1,6 +1,7 @@
 {
   "name": "@subtitle-workbench/web",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
@@ -10,6 +11,7 @@
   "devDependencies": {
     "@vitejs/plugin-vue": "6.0.11",
     "typescript": "5.9.3",
+    "unocss": "^66.10.5",
     "vite-plus": "1.6.0",
     "vue-tsc": "3.3.14"
   }

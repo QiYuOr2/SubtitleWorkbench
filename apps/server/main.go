@@ -75,7 +75,11 @@ func run() error {
 	}
 	defer storage.db.Close()
 
-	application := api{store: storage, host: host, devOrigin: *devOrigin, token: randomID()}
+	appLog := newAppLogger(*data)
+	defer appLog.Close()
+	appLog.Info("server", "Subtitle Workbench 启动：%s (data: %s)", url, *data)
+	runner := newJobRunner(storage, *data, appLog)
+	application := api{store: storage, runner: runner, logger: appLog, host: host, devOrigin: *devOrigin, token: randomID()}
 	server := &http.Server{
 		Handler:           application.routes(web.Assets()),
 		ReadHeaderTimeout: 5 * time.Second,
