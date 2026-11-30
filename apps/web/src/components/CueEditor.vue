@@ -23,8 +23,8 @@ const emit = defineEmits<{
 const timing = [
   { key: "speech_start_ms", label: "语音起点" },
   { key: "speech_end_ms", label: "语音终点" },
-  { key: "display_start_ms", label: "显示起点" },
-  { key: "display_end_ms", label: "显示终点" },
+  { key: "display_start_ms", label: "字幕起点" },
+  { key: "display_end_ms", label: "字幕终点" },
 ] as const;
 
 const reviewsByField = [

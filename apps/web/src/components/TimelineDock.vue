@@ -128,7 +128,7 @@ function onBarPointerMove(event: PointerEvent) {
       ? { speech_start_ms: nextStart, speech_end_ms: nextEnd }
       : { display_start_ms: nextStart, display_end_ms: nextEnd };
 
-  dragLabel.value = `${drag.track === "speech" ? "语音" : "显示"}：${timecode(nextStart)} → ${timecode(nextEnd)}（${((nextEnd - nextStart) / 1000).toFixed(2)}s）`;
+  dragLabel.value = `${drag.track === "speech" ? "语音" : "字幕"}：${timecode(nextStart)} → ${timecode(nextEnd)}（${((nextEnd - nextStart) / 1000).toFixed(2)}s）`;
   emit("updateCueTiming", drag.id, patch, firstMove);
 }
 
@@ -175,7 +175,7 @@ function onBarPointerUp() {
           </button>
         </div>
         <span class="muted mono drag-hint">
-          {{ dragLabel || "可在显示区间拖动字幕块平移，或拖拽左右边缘调整时长" }}
+          {{ dragLabel || "可在字幕区间拖动字幕块平移，或拖拽左右边缘调整时长" }}
         </span>
       </div>
 
@@ -235,13 +235,13 @@ function onBarPointerUp() {
       </div>
       <div class="lane-row">
         <span class="lane-label">语音区间</span>
-        <div class="lane-track" @click="handleTrackClick">
+        <div class="lane-track speech-track" @click="handleTrackClick">
           <button
             v-for="cue in cues"
             v-show="cue.speech_start_ms < safeDuration"
             :key="`sp-${cue.id}`"
             type="button"
-            class="cue-bar speech"
+            class="speech-marker"
             :class="{ 'is-selected': cue.id === selectedID }"
             :style="{
               left: percent(cue.speech_start_ms),
@@ -255,7 +255,7 @@ function onBarPointerUp() {
       </div>
 
       <div class="lane-row">
-        <span class="lane-label">显示区间</span>
+        <span class="lane-label">字幕区间</span>
         <div class="lane-track" @click="handleTrackClick">
           <div
             v-for="cue in cues"
@@ -356,10 +356,25 @@ function onBarPointerUp() {
 .cue-bar:active {
   cursor: grabbing;
 }
-.cue-bar.speech {
-  background: #ececef;
-  border-color: #d4d4d8;
+.speech-track {
+  height: 16px;
+  background: #f1f1f4;
+  border-color: #e4e4e7;
+}
+.speech-marker {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  min-width: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: #c5c7d2;
   cursor: pointer;
+}
+.speech-marker.is-selected {
+  background: #8488c2;
+  z-index: 2;
 }
 .cue-bar.is-selected {
   background: var(--accent);
@@ -378,6 +393,24 @@ function onBarPointerUp() {
 }
 .cue-handle.right {
   right: 0;
+}
+.cue-handle::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: rgb(76 80 161 / 0.35);
+}
+.cue-handle.left::after {
+  left: 2px;
+}
+.cue-handle.right::after {
+  right: 2px;
+}
+.cue-bar.is-selected .cue-handle::after {
+  background: rgb(255 255 255 / 0.65);
 }
 .cue-handle:hover {
   background: rgb(255 255 255 / 0.35);

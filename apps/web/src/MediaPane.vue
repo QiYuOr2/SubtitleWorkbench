@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import type { Project } from "./api";
 import { formatSubtitleText, resolveSpeaker, timecode } from "./subtitles";
 import UiIcon from "./UiIcon.vue";
@@ -84,6 +84,38 @@ const activeSourceText = computed(() => {
     : body;
 });
 
+let rafId: number | undefined;
+
+function stopRaf() {
+  if (rafId !== undefined) {
+    cancelAnimationFrame(rafId);
+    rafId = undefined;
+  }
+}
+
+function tickPlayback() {
+  if (!playing.value || !player.value || player.value.paused) {
+    stopRaf();
+    return;
+  }
+  updateTime();
+  rafId = requestAnimationFrame(tickPlayback);
+}
+
+function onPlay() {
+  playing.value = true;
+  stopRaf();
+  rafId = requestAnimationFrame(tickPlayback);
+}
+
+function onPauseOrEnd() {
+  playing.value = false;
+  stopRaf();
+  updateTime();
+}
+
+onBeforeUnmount(stopRaf);
+
 function updateTime() {
   const ms = Math.round((player.value?.currentTime ?? 0) * 1000);
   if (
@@ -95,6 +127,7 @@ function updateTime() {
     seek(selectedCue.value.display_start_ms);
     return;
   }
+  if (ms === time.value) return;
   time.value = ms;
   emit("time", time.value);
 }
@@ -166,9 +199,9 @@ defineExpose({ seek });
           :src="`/api/media/${project.id}`"
           :muted="muted"
           @timeupdate="updateTime"
-          @play="playing = true"
-          @pause="playing = false"
-          @ended="playing = false"
+          @play="onPlay"
+          @pause="onPauseOrEnd"
+          @ended="onPauseOrEnd"
           @error="failed = true"
         />
         <div
@@ -201,6 +234,9 @@ defineExpose({ seek });
           preload="metadata"
           :src="`/api/media/${project.id}`"
           @timeupdate="updateTime"
+          @play="onPlay"
+          @pause="onPauseOrEnd"
+          @ended="onPauseOrEnd"
           @error="failed = true"
         />
       </div>
