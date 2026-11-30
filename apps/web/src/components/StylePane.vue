@@ -136,62 +136,51 @@ function updateClampedNumber(
   <section class="inspector" aria-labelledby="style-heading">
     <h2 id="style-heading" class="sr-only">字幕样式</h2>
 
-    <!-- Scope Section -->
+    <!-- Scope Section (single clean inline selector, no nested tabs) -->
     <div class="prop-section scope-section">
-      <div class="prop-header">
-        <div class="seg-tabs" role="group" aria-label="样式作用范围">
-          <button
-            type="button"
-            class="seg-tab"
-            :aria-pressed="scope === 'global'"
-            @click="scope = 'global'"
+      <div class="scope-row">
+        <span class="label-inline prop-title">
+          作用范围
+          <InfoTip text="优先级：当前字幕 > 按角色 > 全部字幕；仅修改过的属性会覆盖上层" />
+        </span>
+        <div class="scope-controls">
+          <select v-model="scope" class="scope-select" aria-label="样式作用范围">
+            <option value="global">全部字幕</option>
+            <option value="speaker">按角色</option>
+            <option value="cue">当前字幕</option>
+          </select>
+          <select
+            v-if="scope === 'speaker' && speakers.length"
+            v-model="targetSpeakerId"
+            class="scope-select"
+            aria-label="选择角色"
           >
-            全局
-          </button>
+            <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
+              {{ sp.zh_name || sp.id }}
+              {{ sp.style_override && Object.keys(sp.style_override).length ? `(${Object.keys(sp.style_override).length})` : "" }}
+            </option>
+          </select>
           <button
+            v-if="scope !== 'global' && overrideCount > 0"
             type="button"
-            class="seg-tab"
-            :aria-pressed="scope === 'speaker'"
-            @click="scope = 'speaker'"
+            class="text-action"
+            @click="resetScopeOverrides"
           >
-            按角色
-          </button>
-          <button
-            type="button"
-            class="seg-tab"
-            :aria-pressed="scope === 'cue'"
-            @click="scope = 'cue'"
-          >
-            当前字幕
+            恢复继承
           </button>
         </div>
-        <button
-          v-if="scope !== 'global' && overrideCount > 0"
-          type="button"
-          class="text-action"
-          @click="resetScopeOverrides"
-        >
-          恢复继承 ({{ overrideCount }})
-        </button>
       </div>
 
-      <p v-if="scope === 'global'" class="scope-note muted">
-        修改全局默认样式；已在角色或单条中覆盖的属性优先生效。
+      <p v-if="scope === 'speaker' && !speakers.length" class="scope-note muted">
+        暂无角色，请先在「角色」标签页添加。
       </p>
-      <div v-else-if="scope === 'speaker'" class="scope-target">
-        <select v-if="speakers.length" v-model="targetSpeakerId" aria-label="选择角色">
-          <option v-for="sp in speakers" :key="sp.id" :value="sp.id">
-            {{ sp.zh_name || sp.id }}
-            {{ sp.style_override && Object.keys(sp.style_override).length ? `· 已覆盖 ${Object.keys(sp.style_override).length} 项` : "· 继承全局" }}
-          </option>
-        </select>
-        <p v-else class="scope-note muted">暂无角色，请先在「角色」标签页添加。</p>
-      </div>
-      <p v-else-if="selectedCue" class="scope-note">
+      <p v-else-if="scope === 'cue' && selectedCue" class="scope-note">
         <span class="mono" style="color: var(--accent)">{{ timecode(selectedCue.display_start_ms) }}</span>
         · {{ selectedCue.target_text || selectedCue.source_text || "空白字幕" }}
       </p>
-      <p v-else class="scope-note muted">请先在字幕列表或时间轴中选中一条字幕。</p>
+      <p v-else-if="scope === 'cue'" class="scope-note muted">
+        请先在字幕列表或时间轴中选中一条字幕。
+      </p>
     </div>
 
     <fieldset class="inspector-body" :disabled="!canEditCurrentScope">
@@ -504,6 +493,24 @@ function updateClampedNumber(
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
+}
+.scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scope-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.scope-select {
+  width: auto;
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: 12px;
 }
 .scope-note {
   font-size: 12px;
