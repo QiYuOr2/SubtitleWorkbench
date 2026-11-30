@@ -92,15 +92,27 @@ export function applyTimingContinuation(cues: Cue[], mode: TimingMode, maxGapMs 
   for (let i = 0; i < sorted.length - 1; i++) {
     const current = sorted[i];
     const next = sorted[i + 1];
-    const gap = next.speech_start_ms - current.speech_end_ms;
-    if (gap <= 0) continue;
-    if (mode === "short" && gap > maxGapMs) continue;
-    const midpoint = Math.round((current.speech_end_ms + next.speech_start_ms) / 2);
-    if (!current.locked && midpoint > current.display_start_ms) {
-      current.display_end_ms = midpoint;
+    if (current.locked && next.locked) continue;
+    const curEnd = current.locked ? current.display_end_ms : current.speech_end_ms;
+    const nextStart = next.locked ? next.display_start_ms : next.speech_start_ms;
+    const gap = nextStart - curEnd;
+    if (gap <= 0) {
+      if (current.locked && !next.locked && next.display_start_ms < curEnd && curEnd < next.display_end_ms) {
+        next.display_start_ms = curEnd;
+      } else if (next.locked && !current.locked && current.display_end_ms > nextStart && nextStart > current.display_start_ms) {
+        current.display_end_ms = nextStart;
+      }
+      continue;
     }
-    if (!next.locked && midpoint < next.display_end_ms) {
-      next.display_start_ms = midpoint;
+    if (mode === "short" && gap > maxGapMs) continue;
+    if (current.locked && !next.locked && curEnd < next.display_end_ms) {
+      next.display_start_ms = curEnd;
+    } else if (next.locked && !current.locked && nextStart > current.display_start_ms) {
+      current.display_end_ms = nextStart;
+    } else {
+      const midpoint = Math.round((curEnd + nextStart) / 2);
+      if (midpoint > current.display_start_ms) current.display_end_ms = midpoint;
+      if (midpoint < next.display_end_ms) next.display_start_ms = midpoint;
     }
   }
 
