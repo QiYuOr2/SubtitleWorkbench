@@ -42,6 +42,7 @@ func (a api) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/settings", a.settings)
 	mux.HandleFunc("PUT /api/settings", a.updateSettings)
 	mux.HandleFunc("POST /api/tools/check", a.check)
+	mux.HandleFunc("POST /api/system/pick-path", a.pickPath)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "未知接口")
 	})
@@ -370,4 +371,28 @@ func (a api) check(w http.ResponseWriter, r *http.Request) {
 		checkTool(r.Context(), "ffmpeg", strings.TrimSpace(value.FFmpeg)),
 		checkTool(r.Context(), "ffprobe", strings.TrimSpace(value.FFprobe)),
 	})
+}
+
+func (a api) pickPath(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Kind   string `json:"kind"`
+		Preset string `json:"preset"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	if input.Kind != "file" && input.Kind != "folder" {
+		fail(w, http.StatusBadRequest, "不支持的选择类型")
+		return
+	}
+	if input.Preset != "" && input.Preset != "media" && input.Preset != "exe" {
+		fail(w, http.StatusBadRequest, "不支持的文件过滤类型")
+		return
+	}
+	selected, err := pickSystemPath(r.Context(), input.Kind, input.Preset)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	send(w, http.StatusOK, map[string]string{"path": selected})
 }

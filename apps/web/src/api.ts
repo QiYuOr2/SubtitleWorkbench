@@ -105,4 +105,6 @@ export const api = {
   settings: () => request<Settings>("/settings"),
   saveSettings: (settings: Settings) => request<Settings>("/settings", "PUT", settings),
   checkTools: (settings: Settings) => request<ToolStatus[]>("/tools/check", "POST", settings),
+  pickPath: (kind: "file" | "folder", preset?: "media" | "exe") =>
+    request<{ path: string }>("/system/pick-path", "POST", { kind, preset }),
 };

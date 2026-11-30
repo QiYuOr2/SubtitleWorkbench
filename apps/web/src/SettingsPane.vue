@@ -6,6 +6,7 @@ import UiIcon from "./UiIcon.vue";
 const settings = ref<Settings>();
 const tools = ref<ToolStatus[]>([]);
 const busy = ref(false);
+const picking = ref<"" | "ffmpeg" | "ffprobe">("");
 const error = ref("");
 const feedback = ref("");
 
@@ -16,6 +17,24 @@ onMounted(async () => {
     error.value = String((failure as Error).message);
   }
 });
+
+async function browseTool(field: "ffmpeg" | "ffprobe") {
+  if (!settings.value || busy.value || picking.value) return;
+  picking.value = field;
+  error.value = "";
+  try {
+    const result = await api.pickPath("file", "exe");
+    if (result.path) {
+      settings.value[field] = result.path;
+      tools.value = [];
+      feedback.value = "";
+    }
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    picking.value = "";
+  }
+}
 
 async function submit(action: "save" | "check") {
   if (!settings.value) return;
@@ -43,31 +62,55 @@ async function submit(action: "save" | "check") {
     <p v-if="error" class="message" role="alert"><UiIcon name="CircleAlert" />{{ error }}</p>
     <form v-if="settings" @submit.prevent="submit('save')">
       <h2>媒体工具</h2>
-      <label
-        >FFmpeg
-        <input
-          v-model="settings.ffmpeg"
-          placeholder="留空则使用 PATH"
-          @input="
-            tools = [];
-            feedback = '';
-          "
-      /></label>
-      <label
-        >ffprobe
-        <input
-          v-model="settings.ffprobe"
-          placeholder="留空则使用 PATH"
-          @input="
-            tools = [];
-            feedback = '';
-          "
-      /></label>
+      <label>
+        FFmpeg
+        <div class="path-field">
+          <input
+            v-model="settings.ffmpeg"
+            placeholder="留空则使用 PATH"
+            :disabled="busy || picking === 'ffmpeg'"
+            @input="
+              tools = [];
+              feedback = '';
+            "
+          />
+          <button
+            class="btn outline sm"
+            type="button"
+            :disabled="busy || !!picking"
+            @click="browseTool('ffmpeg')"
+          >
+            {{ picking === "ffmpeg" ? "选择中…" : "浏览…" }}
+          </button>
+        </div>
+      </label>
+      <label>
+        ffprobe
+        <div class="path-field">
+          <input
+            v-model="settings.ffprobe"
+            placeholder="留空则使用 PATH"
+            :disabled="busy || picking === 'ffprobe'"
+            @input="
+              tools = [];
+              feedback = '';
+            "
+          />
+          <button
+            class="btn outline sm"
+            type="button"
+            :disabled="busy || !!picking"
+            @click="browseTool('ffprobe')"
+          >
+            {{ picking === "ffprobe" ? "选择中…" : "浏览…" }}
+          </button>
+        </div>
+      </label>
       <div class="actions">
-        <button class="btn outline" type="button" :disabled="busy" @click="submit('check')">
+        <button class="btn outline" type="button" :disabled="busy || !!picking" @click="submit('check')">
           检测工具
         </button>
-        <button class="btn primary" type="submit" :disabled="busy">保存设置</button>
+        <button class="btn primary" type="submit" :disabled="busy || !!picking">保存设置</button>
         <span class="muted" role="status">{{ feedback }}</span>
       </div>
       <dl v-if="tools.length" class="tool-results">

@@ -274,3 +274,12 @@ dialog::backdrop {
   align-items: center;
   gap: 5px;
 }
+
+.path-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.path-field input {
+  flex: 1;
+}
