@@ -67,6 +67,9 @@ func (a api) routes(assets fs.FS) http.Handler {
 				fail(w, http.StatusMethodNotAllowed, "请求方法不受支持")
 				return
 			}
+			if r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			static.ServeHTTP(w, r)
 		})
 	}

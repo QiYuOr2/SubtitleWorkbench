@@ -43,7 +43,6 @@ func compileASS(item project) string {
 	targetFont := cleanASSFont(item.Style.TargetFont, "Microsoft YaHei")
 	sourceFont := cleanASSFont(item.Style.SourceFont, "Yu Gothic")
 	targetColor := hexToASSColor(item.Style.TargetColor)
-	sourceColor := hexToASSColor(item.Style.SourceColor)
 	backColor := fmt.Sprintf("&H%s000000", opacityToASSAlpha(item.Style.BoxOpacity))
 
 	ordered := slices.Clone(item.Cues)
