@@ -53,6 +53,15 @@ const statusText: Record<string, string> = {
             </span>
           </div>
           <p class="job-msg">{{ item.message }}</p>
+          <div
+            v-if="item.status === 'queued' || item.status === 'running' || item.status === 'validating'"
+            class="job-bar-track"
+          >
+            <div
+              class="job-bar-fill"
+              :style="{ width: `${Math.max(6, item.progress || 0)}%` }"
+            />
+          </div>
           <div class="job-meta">
             <time class="muted mono" :datetime="item.updated_at">
               {{ new Date(item.updated_at).toLocaleString() }}
@@ -145,6 +154,18 @@ const statusText: Record<string, string> = {
 }
 .job-msg {
   font-size: 13px;
+}
+.job-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.job-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.28s ease;
 }
 .job-badge {
   font-size: 11px;

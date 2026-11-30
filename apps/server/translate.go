@@ -69,6 +69,7 @@ func (r *jobRunner) runTranslateJob(ctx context.Context, item *job, appendLog fu
 		start := b * batchSize
 		end := min(len(pending), start+batchSize)
 		batch := pending[start:end]
+		item.Progress = max(5, b*100/totalBatches)
 		setStage("running", "translate", fmt.Sprintf("正在翻译第 %d / %d 批（共 %d 句）…", b+1, totalBatches, len(pending)))
 
 		results, rawResp, err := callTranslateBatch(ctx, client, baseURL, cfg.TranslateAPIKey, model, cfg.TranslateGlossary, batch)

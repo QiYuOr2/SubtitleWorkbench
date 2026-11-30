@@ -108,12 +108,26 @@ export type JobStatus =
   | "cancelled"
   | "interrupted";
 
+export interface LogEntry {
+  time: string;
+  level: "INFO" | "WARN" | "ERROR";
+  scope: string;
+  message: string;
+}
+
+export interface LogsResponse {
+  log_dir: string;
+  log_file: string;
+  entries: LogEntry[];
+}
+
 export interface Job {
   id: string;
   project_id: string;
   kind: string;
   status: JobStatus;
   stage: string;
+  progress: number;
   message: string;
   log: string;
   created_at: string;
@@ -176,6 +190,7 @@ export const api = {
   createJob: (id: string, kind: "transcribe" | "translate" | "burn" | "proxy") =>
     request<Job>(`/projects/${id}/jobs`, "POST", { kind }),
   cancelJob: (jobId: string) => request<Job>(`/jobs/${jobId}/cancel`, "POST", {}),
+  logs: () => request<LogsResponse>("/logs"),
   settings: () => request<Settings>("/settings"),
   saveSettings: (settings: Settings) => request<Settings>("/settings", "PUT", settings),
   checkTools: (settings: Settings) => request<ToolStatus[]>("/tools/check", "POST", settings),

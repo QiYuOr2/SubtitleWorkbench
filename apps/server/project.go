@@ -107,6 +107,7 @@ type job struct {
 	Kind      string `json:"kind"`
 	Status    string `json:"status"`
 	Stage     string `json:"stage"`
+	Progress  int    `json:"progress"`
 	Message   string `json:"message"`
 	Log       string `json:"log"`
 	CreatedAt string `json:"created_at"`
@@ -231,6 +232,7 @@ func openStore(path string) (store, error) {
 		CREATE TABLE IF NOT EXISTS jobs (
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
 			kind TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL,
+			progress INTEGER NOT NULL DEFAULT 0,
 			message TEXT NOT NULL, log TEXT NOT NULL,
 			created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 		);
@@ -242,6 +244,7 @@ func openStore(path string) (store, error) {
 		db.Close()
 		return store{}, err
 	}
+	_, _ = db.Exec("ALTER TABLE jobs ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
 	return store{db}, nil
 }
 
@@ -357,8 +360,8 @@ func (s store) setSettings(value settings) error {
 
 func (s store) createJob(item job) error {
 	_, err := s.db.Exec(
-		"INSERT INTO jobs (id, project_id, kind, status, stage, message, log, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		item.ID, item.ProjectID, item.Kind, item.Status, item.Stage, item.Message, item.Log, item.CreatedAt, item.UpdatedAt,
+		"INSERT INTO jobs (id, project_id, kind, status, stage, progress, message, log, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		item.ID, item.ProjectID, item.Kind, item.Status, item.Stage, item.Progress, item.Message, item.Log, item.CreatedAt, item.UpdatedAt,
 	)
 	return err
 }
@@ -366,8 +369,8 @@ func (s store) createJob(item job) error {
 func (s store) updateJob(item job) error {
 	item.UpdatedAt = now()
 	_, err := s.db.Exec(
-		"UPDATE jobs SET status = ?, stage = ?, message = ?, log = ?, updated_at = ? WHERE id = ?",
-		item.Status, item.Stage, item.Message, item.Log, item.UpdatedAt, item.ID,
+		"UPDATE jobs SET status = ?, stage = ?, progress = ?, message = ?, log = ?, updated_at = ? WHERE id = ?",
+		item.Status, item.Stage, item.Progress, item.Message, item.Log, item.UpdatedAt, item.ID,
 	)
 	return err
 }
@@ -375,15 +378,15 @@ func (s store) updateJob(item job) error {
 func (s store) getJob(id string) (job, error) {
 	var item job
 	err := s.db.QueryRow(
-		"SELECT id, project_id, kind, status, stage, message, log, created_at, updated_at FROM jobs WHERE id = ?",
+		"SELECT id, project_id, kind, status, stage, progress, message, log, created_at, updated_at FROM jobs WHERE id = ?",
 		id,
-	).Scan(&item.ID, &item.ProjectID, &item.Kind, &item.Status, &item.Stage, &item.Message, &item.Log, &item.CreatedAt, &item.UpdatedAt)
+	).Scan(&item.ID, &item.ProjectID, &item.Kind, &item.Status, &item.Stage, &item.Progress, &item.Message, &item.Log, &item.CreatedAt, &item.UpdatedAt)
 	return item, err
 }
 
 func (s store) listJobs(projectID string) ([]job, error) {
 	rows, err := s.db.Query(
-		"SELECT id, project_id, kind, status, stage, message, log, created_at, updated_at FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 20",
+		"SELECT id, project_id, kind, status, stage, progress, message, log, created_at, updated_at FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 20",
 		projectID,
 	)
 	if err != nil {
@@ -393,7 +396,7 @@ func (s store) listJobs(projectID string) ([]job, error) {
 	items := []job{}
 	for rows.Next() {
 		var item job
-		if err := rows.Scan(&item.ID, &item.ProjectID, &item.Kind, &item.Status, &item.Stage, &item.Message, &item.Log, &item.CreatedAt, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProjectID, &item.Kind, &item.Status, &item.Stage, &item.Progress, &item.Message, &item.Log, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

@@ -19,6 +19,7 @@ import (
 type api struct {
 	store     store
 	runner    *jobRunner
+	logger    *appLogger
 	host      string
 	devOrigin string
 	token     string
@@ -53,6 +54,8 @@ func (a api) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/jobs/{id}", a.getJob)
 	mux.HandleFunc("POST /api/jobs/{id}/cancel", a.cancelJob)
 	mux.HandleFunc("POST /api/projects/{id}/preview-frame", a.previewFrame)
+	mux.HandleFunc("GET /api/logs", a.getLogs)
+	mux.HandleFunc("GET /api/logs/download", a.downloadLog)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "未知接口")
 	})
@@ -106,12 +109,13 @@ func fail(w http.ResponseWriter, status int, message string) {
 	send(w, status, map[string]string{"error": message})
 }
 
-func internal(w http.ResponseWriter, err error) {
+func (a api) internal(w http.ResponseWriter, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, http.StatusNotFound, "找不到该记录")
 		return
 	}
 	log.Print(err)
+	a.logger.Error("api", "内部错误：%v", err)
 	fail(w, http.StatusInternalServerError, "本地服务无法完成操作")
 }
 
@@ -133,7 +137,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, dest any) bool {
 func (a api) list(w http.ResponseWriter, r *http.Request) {
 	items, err := a.store.list()
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, items)
@@ -158,7 +162,7 @@ func (a api) create(w http.ResponseWriter, r *http.Request) {
 	}
 	config, err := a.store.settings()
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	info, err := probe(r.Context(), config.FFprobe, path)
@@ -174,7 +178,7 @@ func (a api) create(w http.ResponseWriter, r *http.Request) {
 	}
 	item := project{ID: randomID(), Name: name, Media: info, Revision: 1, Cues: []cue{}, Speakers: []speakerProfile{}, Style: defaultStyle(info.Height)}
 	if err := a.store.create(item, path); err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusCreated, item)
@@ -183,7 +187,7 @@ func (a api) create(w http.ResponseWriter, r *http.Request) {
 func (a api) get(w http.ResponseWriter, r *http.Request) {
 	item, _, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, item)
@@ -209,7 +213,7 @@ func (a api) edit(w http.ResponseWriter, r *http.Request) {
 	}
 	item, _, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	if input.Revision != item.Revision {
@@ -233,7 +237,7 @@ func (a api) edit(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, err := a.store.update(item)
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	if !updated {
@@ -246,7 +250,7 @@ func (a api) edit(w http.ResponseWriter, r *http.Request) {
 func (a api) media(w http.ResponseWriter, r *http.Request) {
 	item, path, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	servePath := path
@@ -279,7 +283,7 @@ func (a api) media(w http.ResponseWriter, r *http.Request) {
 func (a api) exports(w http.ResponseWriter, r *http.Request) {
 	items, err := a.store.exports(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, items)
@@ -294,7 +298,7 @@ func (a api) createExport(w http.ResponseWriter, r *http.Request) {
 	}
 	item, _, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	if item.Revision != input.Revision {
@@ -332,7 +336,7 @@ func (a api) createExport(w http.ResponseWriter, r *http.Request) {
 	output := export{ID: id, Revision: item.Revision, Name: fmt.Sprintf("%s_r%d_%s.ass", name, item.Revision, id[:8]), Created: now()}
 	saved, err := a.store.saveExport(item, output)
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	if !saved {
@@ -345,7 +349,7 @@ func (a api) createExport(w http.ResponseWriter, r *http.Request) {
 func (a api) download(w http.ResponseWriter, r *http.Request) {
 	name, data, err := a.store.download(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -365,7 +369,7 @@ func sanitizeSettings(value settings) settings {
 func (a api) settings(w http.ResponseWriter, r *http.Request) {
 	value, err := a.store.settings()
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, sanitizeSettings(value))
@@ -398,7 +402,7 @@ func (a api) updateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.store.setSettings(value); err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, sanitizeSettings(value))
@@ -449,7 +453,7 @@ func (a api) pickPath(w http.ResponseWriter, r *http.Request) {
 func (a api) listJobs(w http.ResponseWriter, r *http.Request) {
 	items, err := a.store.listJobs(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, items)
@@ -469,7 +473,7 @@ func (a api) createJob(w http.ResponseWriter, r *http.Request) {
 	item, err := a.runner.enqueue(r.PathValue("id"), input.Kind)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			internal(w, err)
+			a.internal(w, err)
 			return
 		}
 		fail(w, http.StatusUnprocessableEntity, err.Error())
@@ -481,7 +485,7 @@ func (a api) createJob(w http.ResponseWriter, r *http.Request) {
 func (a api) getJob(w http.ResponseWriter, r *http.Request) {
 	item, err := a.store.getJob(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, item)
@@ -494,7 +498,7 @@ func (a api) cancelJob(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := a.runner.cancel(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	send(w, http.StatusOK, item)
@@ -503,7 +507,7 @@ func (a api) cancelJob(w http.ResponseWriter, r *http.Request) {
 func (a api) waveform(w http.ResponseWriter, r *http.Request) {
 	item, path, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	var cachePath string
@@ -523,7 +527,7 @@ func (a api) waveform(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := a.store.settings()
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	peaks, err := computeWaveform(r.Context(), cfg.FFmpeg, path, 360)
@@ -549,7 +553,7 @@ func (a api) previewFrame(w http.ResponseWriter, r *http.Request) {
 	}
 	item, mediaPath, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	if item.Media.VideoCodec == "" {
@@ -558,7 +562,7 @@ func (a api) previewFrame(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := a.store.settings()
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	dataDir := ""
@@ -579,7 +583,7 @@ func (a api) previewFrame(w http.ResponseWriter, r *http.Request) {
 func (a api) deleteProject(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := a.store.deleteProject(id); err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	if a.runner != nil && a.runner.dataDir != "" {
@@ -591,12 +595,12 @@ func (a api) deleteProject(w http.ResponseWriter, r *http.Request) {
 func (a api) downloadBundle(w http.ResponseWriter, r *http.Request) {
 	item, _, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	data, err := json.MarshalIndent(item, "", "  ")
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	name := strings.Map(func(r rune) rune {
@@ -627,12 +631,12 @@ func (a api) retranscribeCue(w http.ResponseWriter, r *http.Request) {
 	}
 	item, mediaPath, err := a.store.project(r.PathValue("id"))
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	cfg, err := a.store.settings()
 	if err != nil {
-		internal(w, err)
+		a.internal(w, err)
 		return
 	}
 	dataDir := ""
@@ -645,4 +649,32 @@ func (a api) retranscribeCue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, http.StatusOK, map[string]string{"candidate": candidate})
+}
+
+func (a api) getLogs(w http.ResponseWriter, r *http.Request) {
+	dir, file, entries := a.logger.snapshot(300)
+	send(w, http.StatusOK, map[string]any{
+		"log_dir":  dir,
+		"log_file": file,
+		"entries":  entries,
+	})
+}
+
+func (a api) downloadLog(w http.ResponseWriter, r *http.Request) {
+	path := a.logger.currentFilePath()
+	if path == "" {
+		fail(w, http.StatusNotFound, "暂无日志文件")
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fail(w, http.StatusNotFound, "暂无日志文件")
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(path)}))
+	w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+	if r.Method != http.MethodHead {
+		w.Write(data)
+	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -10,9 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const fasterWhisperPythonScript = `import json, sys
@@ -26,7 +30,7 @@ result = {
     "language": getattr(info, "language", language),
     "segments": [
         {"start": float(seg.start), "end": float(seg.end), "text": (seg.text or "").strip()}
-        for seg in segments
+        for seg in (lambda it: [print(f"[{seg.start:.3f} --> {seg.end:.3f}]", flush=True) or seg for seg in it])(segments)
         if (seg.text or "").strip()
     ],
 }
@@ -37,15 +41,17 @@ with open(out_path, "w", encoding="utf-8") as fh:
 type jobRunner struct {
 	store   store
 	dataDir string
+	logger  *appLogger
 	queue   chan string
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc
 }
 
-func newJobRunner(s store, dataDir string) *jobRunner {
+func newJobRunner(s store, dataDir string, logger *appLogger) *jobRunner {
 	r := &jobRunner{
 		store:   s,
 		dataDir: dataDir,
+		logger:  logger,
 		queue:   make(chan string, 32),
 		cancels: make(map[string]context.CancelFunc),
 	}
@@ -75,6 +81,7 @@ func (r *jobRunner) enqueue(projectID, kind string) (job, error) {
 	if err := r.store.createJob(item); err != nil {
 		return job{}, err
 	}
+	r.logger.Info("job", "任务入队 id=%s kind=%s project=%s", item.ID[:8], kind, projectID[:8])
 	r.queue <- item.ID
 	return item, nil
 }
@@ -146,7 +153,17 @@ func (r *jobRunner) runJob(jobID string) {
 		item.Status = status
 		item.Stage = stage
 		item.Message = message
+		if status == "succeeded" {
+			item.Progress = 100
+		}
 		_ = r.store.updateJob(item)
+		if status == "failed" {
+			r.logger.Error("job", "[%s/%s] %s", item.Kind, item.ID[:8], message)
+		} else if status == "cancelled" {
+			r.logger.Warn("job", "[%s/%s] %s", item.Kind, item.ID[:8], message)
+		} else {
+			r.logger.Info("job", "[%s/%s] (%s %d%%) %s", item.Kind, item.ID[:8], stage, item.Progress, message)
+		}
 	}
 
 	failJob := func(err error) {
@@ -189,6 +206,7 @@ func (r *jobRunner) runJob(jobID string) {
 	}
 
 	// Stage 1: Extract 16kHz mono WAV
+	item.Progress = 5
 	setStage("running", "extract_audio", "正在提取 16kHz 单声道识别音轨…")
 	ffmpegPath, err := toolPath("ffmpeg", cfg.FFmpeg)
 	if err != nil {
@@ -207,7 +225,8 @@ func (r *jobRunner) runJob(jobID string) {
 	}
 
 	// Stage 2: Run ASR engine
-	setStage("running", "transcribe", "正在识别原文（细粒度进度不可用，请耐心等待）…")
+	item.Progress = 10
+	setStage("running", "transcribe", "正在加载模型并识别原文…")
 	if strings.TrimSpace(cfg.ASRModelDir) == "" {
 		failJob(errors.New("尚未配置本地 Whisper 模型目录，请在设置页选择模型目录"))
 		return
@@ -224,10 +243,15 @@ func (r *jobRunner) runJob(jobID string) {
 			failJob(err)
 			return
 		}
-		out, err = exec.CommandContext(ctx, pyPath, "-c", fasterWhisperPythonScript,
+		err = runASRCommand(ctx, pyPath, []string{"-c", fasterWhisperPythonScript,
 			wavPath, pyModelDir, cfg.ASRLanguage, cfg.ASRDevice, cfg.ASRComputeType, jsonOutPath,
-		).CombinedOutput()
-		appendLog(string(out))
+		}, proj.Media.DurationMS, appendLog, func(pct int, posLabel string) {
+			if pct > item.Progress {
+				item.Progress = pct
+				item.Message = fmt.Sprintf("正在识别原文 · %s (%d%%)", posLabel, pct)
+				_ = r.store.updateJob(item)
+			}
+		})
 		if err != nil {
 			failJob(fmt.Errorf("faster-whisper Python 识别失败：%w", err))
 			return
@@ -262,8 +286,13 @@ func (r *jobRunner) runJob(jobID string) {
 		// XXL writes <wavBase>.json in output_dir; remove any stale output first
 		jsonOutPath = filepath.Join(workDir, "audio_16k.json")
 		_ = os.Remove(jsonOutPath)
-		out, err = exec.CommandContext(ctx, xxlPath, args...).CombinedOutput()
-		appendLog(string(out))
+		err = runASRCommand(ctx, xxlPath, args, proj.Media.DurationMS, appendLog, func(pct int, posLabel string) {
+			if pct > item.Progress {
+				item.Progress = pct
+				item.Message = fmt.Sprintf("正在识别原文 · %s (%d%%)", posLabel, pct)
+				_ = r.store.updateJob(item)
+			}
+		})
 		if err != nil {
 			// Faster-Whisper-XXL on Windows/CUDA can crash with 0xc0000409 during teardown after writing valid subtitles
 			if info, statErr := os.Stat(jsonOutPath); statErr == nil && info.Size() > 0 && ctx.Err() == nil {
@@ -276,6 +305,7 @@ func (r *jobRunner) runJob(jobID string) {
 	}
 
 	// Stage 3: Parse segments and merge into project while preserving locked cues
+	item.Progress = 96
 	setStage("validating", "apply_cues", "正在解析识别结果并写入字幕草稿…")
 	rawJSON, err := os.ReadFile(jsonOutPath)
 	if err != nil {
@@ -427,4 +457,69 @@ func mergeDiscoveredSpeakers(existing []speakerProfile, generated []cue) []speak
 		})
 	}
 	return out
+}
+
+var asrEndTimestampRe = regexp.MustCompile(`-->\s*(?:(\d+):)?(\d+):(\d+)\.(\d+)\]`)
+var asrSecEndRe = regexp.MustCompile(`-->\s*(\d+(?:\.\d+)?)\]`)
+
+func parseASRProgressMS(line string) (int64, string, bool) {
+	if m := asrEndTimestampRe.FindStringSubmatch(line); m != nil {
+		h, _ := strconv.Atoi(m[1])
+		minVal, _ := strconv.Atoi(m[2])
+		secVal, _ := strconv.Atoi(m[3])
+		msStr := m[4]
+		for len(msStr) < 3 {
+			msStr += "0"
+		}
+		msVal, _ := strconv.Atoi(msStr[:3])
+		totalMS := int64(((h*3600+minVal*60+secVal)*1000 + msVal))
+		label := fmt.Sprintf("%02d:%02d", h*60+minVal, secVal)
+		return totalMS, label, true
+	}
+	if m := asrSecEndRe.FindStringSubmatch(line); m != nil {
+		secFloat, err := strconv.ParseFloat(m[1], 64)
+		if err == nil {
+			totalMS := int64(math.Round(secFloat * 1000))
+			totalSec := int(secFloat)
+			label := fmt.Sprintf("%02d:%02d", totalSec/60, totalSec%60)
+			return totalMS, label, true
+		}
+	}
+	return 0, "", false
+}
+
+func runASRCommand(
+	ctx context.Context,
+	bin string,
+	args []string,
+	durationMS int64,
+	appendLog func(string),
+	onProgress func(pct int, posLabel string),
+) error {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	lastUpdate := time.Time{}
+	for scanner.Scan() {
+		line := scanner.Text()
+		appendLog(line)
+		if durationMS > 0 {
+			if posMS, label, ok := parseASRProgressMS(line); ok {
+				pct := 10 + int(min(85, max(0, posMS*85/durationMS)))
+				if time.Since(lastUpdate) >= 350*time.Millisecond {
+					lastUpdate = time.Now()
+					onProgress(pct, label)
+				}
+			}
+		}
+	}
+	return cmd.Wait()
 }

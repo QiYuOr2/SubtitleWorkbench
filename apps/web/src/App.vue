@@ -125,16 +125,28 @@ onBeforeUnmount(() => {
     />
 
     <div v-if="wb.activeJob.value" class="banner job-banner" role="status">
-      <UiIcon name="AudioLines" />
-      <span>{{ wb.activeJob.value.message }}</span>
-      <button
-        class="btn outline sm"
-        type="button"
-        :disabled="wb.activeJob.value.status === 'cancelling'"
-        @click="wb.cancelActiveJob"
-      >
-        取消
-      </button>
+      <div class="job-banner-row">
+        <UiIcon name="AudioLines" />
+        <span class="job-banner-msg">{{ wb.activeJob.value.message }}</span>
+        <span v-if="wb.activeJob.value.progress > 0" class="mono job-pct">
+          {{ wb.activeJob.value.progress }}%
+        </span>
+        <button
+          class="btn outline sm"
+          type="button"
+          :disabled="wb.activeJob.value.status === 'cancelling'"
+          @click="wb.cancelActiveJob"
+        >
+          取消
+        </button>
+      </div>
+      <div class="job-progress-track" aria-hidden="true">
+        <div
+          class="job-progress-fill"
+          :class="{ 'is-indeterminate': wb.activeJob.value.progress <= 0 }"
+          :style="wb.activeJob.value.progress > 0 ? { width: `${wb.activeJob.value.progress}%` } : undefined"
+        />
+      </div>
     </div>
 
     <p v-if="wb.error.value" class="banner" role="alert">
@@ -318,8 +330,43 @@ onBeforeUnmount(() => {
   background: var(--accent-subtle);
   color: var(--accent);
 }
-.banner.job-banner button {
-  margin-left: auto;
+.banner.job-banner {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.job-banner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.job-banner-msg {
+  flex: 1;
+  min-width: 0;
+}
+.job-pct {
+  font-size: 12px;
+  font-weight: 600;
+}
+.job-progress-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgb(76 80 161 / 0.16);
+  overflow: hidden;
+}
+.job-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.28s ease;
+}
+.job-progress-fill.is-indeterminate {
+  width: 32%;
+  animation: job-slide 1.2s ease-in-out infinite;
+}
+@keyframes job-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
 }
 .workspace-upper {
   flex: 1;

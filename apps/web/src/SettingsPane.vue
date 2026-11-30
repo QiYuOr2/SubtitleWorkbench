@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { api, type Settings, type ToolStatus } from "./api";
+import { api, type LogEntry, type Settings, type ToolStatus } from "./api";
 import InfoTip from "./components/InfoTip.vue";
 import {
   DEFAULT_SHORTCUTS,
@@ -14,13 +14,14 @@ import UiIcon from "./UiIcon.vue";
 
 const emit = defineEmits<{ close: [] }>();
 
-type SettingsTab = "tools" | "asr" | "translate" | "shortcuts";
+type SettingsTab = "tools" | "asr" | "translate" | "shortcuts" | "logs";
 
 const tabs: { id: SettingsTab; label: string; desc: string }[] = [
   { id: "tools", label: "工具与输出", desc: "配置本机 FFmpeg / ffprobe 及成品视频输出位置" },
   { id: "asr", label: "语音识别", desc: "配置本地 Whisper 识别引擎、模型目录与推理参数" },
   { id: "translate", label: "自动翻译", desc: "配置 OpenAI 兼容的本地模型或远程翻译服务与术语表" },
   { id: "shortcuts", label: "快捷键", desc: "自定义字幕校对时的键盘导航组合键（自动生效）" },
+  { id: "logs", label: "运行日志", desc: "查看本地服务、识别、翻译与压制的运行记录（按天轮转，保留 7 天）" },
 ];
 
 const activeTab = ref<SettingsTab>("tools");
@@ -34,6 +35,29 @@ const showApiKey = ref(false);
 const shortcuts = ref<ShortcutConfig>(loadShortcuts());
 const recording = ref<"" | "prevCue" | "nextCue">("");
 const glossaryRows = ref<{ source: string; target: string }[]>([]);
+const logEntries = ref<LogEntry[]>([]);
+const logFile = ref("");
+const logFilter = ref<"ALL" | "INFO" | "WARN" | "ERROR">("ALL");
+const loadingLogs = ref(false);
+
+const filteredLogs = computed(() =>
+  logFilter.value === "ALL"
+    ? logEntries.value
+    : logEntries.value.filter((entry) => entry.level === logFilter.value),
+);
+
+async function fetchLogs() {
+  loadingLogs.value = true;
+  try {
+    const res = await api.logs();
+    logEntries.value = res.entries ?? [];
+    logFile.value = res.log_file ?? "";
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure);
+  } finally {
+    loadingLogs.value = false;
+  }
+}
 
 function parseGlossary(raw: string): { source: string; target: string }[] {
   return raw
@@ -172,7 +196,7 @@ async function submit(action: "save" | "check") {
         <span v-if="feedback" class="feedback-text" role="status">{{ feedback }}</span>
         <button class="btn outline sm" type="button" @click="emit('close')">返回工作台</button>
         <button
-          v-if="settings && activeTab !== 'shortcuts'"
+          v-if="settings && activeTab !== 'shortcuts' && activeTab !== 'logs'"
           class="btn primary sm"
           type="button"
           :disabled="busy || !!picking"
@@ -556,7 +580,7 @@ async function submit(action: "save" | "check") {
           </form>
 
           <!-- Tab 4: Keyboard Shortcuts -->
-          <div v-else class="tab-form">
+          <div v-else-if="activeTab === 'shortcuts'" class="tab-form">
             <div class="shortcut-list">
               <div class="shortcut-row">
                 <span class="label-inline shortcut-name">
@@ -593,6 +617,49 @@ async function submit(action: "save" | "check") {
               <button class="btn outline sm" type="button" @click="resetShortcuts">
                 恢复默认快捷键
               </button>
+            </div>
+          </div>
+
+          <!-- Tab 5: Application Logs -->
+          <div v-else class="tab-form logs-tab">
+            <div class="logs-toolbar">
+              <div class="seg-tabs" role="group" aria-label="日志级别筛选">
+                <button
+                  v-for="lv in (['ALL', 'INFO', 'WARN', 'ERROR'] as const)"
+                  :key="lv"
+                  type="button"
+                  class="seg-tab"
+                  :aria-pressed="logFilter === lv"
+                  @click="logFilter = lv"
+                >
+                  {{ lv === "ALL" ? "全部" : lv }}
+                </button>
+              </div>
+              <div class="actions">
+                <button
+                  class="btn outline sm"
+                  type="button"
+                  :disabled="loadingLogs"
+                  @click="fetchLogs"
+                >
+                  {{ loadingLogs ? "刷新中…" : "刷新" }}
+                </button>
+                <a class="btn outline sm log-dl" href="/api/logs/download" download>
+                  <UiIcon name="Download" /> 下载日志文件
+                </a>
+              </div>
+            </div>
+
+            <p v-if="logFile" class="muted mono log-path">当前日志文件：{{ logFile }}</p>
+
+            <div class="log-viewer mono">
+              <div v-if="!filteredLogs.length" class="muted">暂无匹配的日志记录</div>
+              <div v-for="(entry, idx) in filteredLogs" :key="idx" class="log-line">
+                <span class="log-time">{{ entry.time }}</span>
+                <span class="log-lv" :class="`lv-${entry.level.toLowerCase()}`">{{ entry.level }}</span>
+                <span class="log-scope">[{{ entry.scope }}]</span>
+                <span class="log-msg">{{ entry.message }}</span>
+              </div>
             </div>
           </div>
         </template>
@@ -746,6 +813,66 @@ input.shortcut-input {
 .glossary-empty {
   font-size: 12px;
   padding: 6px 0;
+}
+
+
+.logs-tab {
+  max-width: 100%;
+}
+.logs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.log-dl {
+  text-decoration: none;
+}
+.log-path {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.log-viewer {
+  background: #18181b;
+  color: #e4e4e7;
+  border-radius: var(--radius);
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  max-height: 440px;
+  overflow: auto;
+  display: grid;
+  gap: 4px;
+}
+.log-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.log-time {
+  color: #a1a1aa;
+  flex-shrink: 0;
+}
+.log-lv {
+  font-weight: 600;
+  flex-shrink: 0;
+  min-width: 44px;
+}
+.lv-info {
+  color: #93c5fd;
+}
+.lv-warn {
+  color: #fde047;
+}
+.lv-error {
+  color: #fda4af;
+}
+.log-scope {
+  color: #a5b4fc;
+  flex-shrink: 0;
 }
 
 @media (max-width: 720px) {
