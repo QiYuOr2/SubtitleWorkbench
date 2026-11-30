@@ -111,7 +111,7 @@ function confirmAll() {
 </script>
 
 <template>
-  <section class="pt-1 grid gap-3" aria-labelledby="edit-heading">
+  <section class="pt-1 grid gap-3 shrink-0" aria-labelledby="edit-heading">
     <div class="section-head">
       <h2 id="edit-heading" class="text-14px font-semibold">编辑字幕</h2>
       <div class="actions-row">

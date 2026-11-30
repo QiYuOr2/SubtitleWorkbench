@@ -70,7 +70,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
 </script>
 
 <template>
-  <section class="flex flex-col gap-2 min-h-0" aria-labelledby="subtitles-heading">
+  <section class="flex-1 min-h-56 flex flex-col gap-2" aria-labelledby="subtitles-heading">
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <div class="flex items-center gap-1 flex-wrap" role="group" aria-label="字幕筛选">
         <button
@@ -90,6 +90,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
           待复核 ({{ pendingCount }})
         </button>
         <button
+          v-if="staleCount > 0 || filter === 'stale'"
           class="border border-line bg-subtle text-muted rounded-full px-2.25 py-0.75 text-12px cursor-pointer aria-[pressed=true]:bg-accent-subtle aria-[pressed=true]:text-accent aria-[pressed=true]:border-[#cfd1ee] aria-[pressed=true]:font-medium"
           type="button"
           :aria-pressed="filter === 'stale'"
@@ -120,7 +121,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
     <div
       v-if="filteredCues.length"
       ref="listContainer"
-      class="max-h-56 overflow-y-auto border border-line rounded-none flex flex-col divide-y divide-line"
+      class="flex-1 min-h-40 overflow-y-auto border border-line rounded-none flex flex-col divide-y divide-line"
     >
       <button
         v-for="cue in filteredCues"
