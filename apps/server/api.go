@@ -528,7 +528,7 @@ func (a api) waveform(w http.ResponseWriter, r *http.Request) {
 	if a.runner != nil && a.runner.dataDir != "" {
 		cacheDir := filepath.Join(a.runner.dataDir, "projects", item.ID, "artifacts")
 		_ = os.MkdirAll(cacheDir, 0700)
-		cachePath = filepath.Join(cacheDir, "waveform.json")
+		cachePath = filepath.Join(cacheDir, "waveform_4k.json")
 		if cached, err := os.ReadFile(cachePath); err == nil {
 			var payload struct {
 				Peaks []float64 `json:"peaks"`
@@ -544,7 +544,7 @@ func (a api) waveform(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, err)
 		return
 	}
-	peaks, err := computeWaveform(r.Context(), cfg.FFmpeg, path, 360)
+	peaks, err := computeWaveform(r.Context(), cfg.FFmpeg, path, 4000)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
 		return

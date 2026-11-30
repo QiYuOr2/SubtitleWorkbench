@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api } from "../api";
 import type { Cue } from "../api";
 import { timecode, type TimingMode } from "../subtitles";
@@ -40,6 +40,8 @@ const zoom = ref(1);
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 12;
 const scrollViewport = ref<HTMLDivElement>();
+const waveCanvas = ref<HTMLCanvasElement>();
+const canvasOffsetPx = ref(0);
 const rangeMode = ref(false);
 const selectedRange = ref<{ startMs: number; endMs: number } | null>(null);
 const menu = ref<{ open: boolean; x: number; y: number; cue: Cue | null }>({
@@ -161,6 +163,75 @@ watch(
   },
   { immediate: true },
 );
+
+
+let resizeObserver: ResizeObserver | null = null;
+
+function drawWaveform() {
+  const canvas = waveCanvas.value;
+  const vp = scrollViewport.value;
+  const data = peaks.value;
+  if (!canvas || !vp || !data.length) return;
+
+  const vpWidth = Math.max(1, Math.floor(vp.clientWidth));
+  const vpHeight = 28;
+  const totalWidth = Math.max(vpWidth, vp.scrollWidth);
+  const scrollLeft = vp.scrollLeft;
+  canvasOffsetPx.value = scrollLeft;
+
+  const dpr = window.devicePixelRatio || 1;
+  const targetW = Math.round(vpWidth * dpr);
+  const targetH = Math.round(vpHeight * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  canvas.style.width = `${vpWidth}px`;
+  canvas.style.height = `${vpHeight}px`;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, vpWidth, vpHeight);
+
+  const barPitch = 3;
+  const barW = 2;
+  const numBars = Math.max(1, Math.floor(vpWidth / barPitch));
+  const startRatio = scrollLeft / totalWidth;
+  const spanRatio = vpWidth / totalWidth;
+  const playRatio = props.currentTime / safeDuration.value;
+
+  for (let i = 0; i < numBars; i++) {
+    const r0 = startRatio + (i / numBars) * spanRatio;
+    const r1 = startRatio + ((i + 1) / numBars) * spanRatio;
+    const idx0 = Math.max(0, Math.min(data.length - 1, Math.floor(r0 * data.length)));
+    const idx1 = Math.max(idx0 + 1, Math.min(data.length, Math.ceil(r1 * data.length)));
+    let peak = 0;
+    for (let j = idx0; j < idx1; j++) {
+      if (data[j] > peak) peak = data[j];
+    }
+    const h = Math.max(2, peak * (vpHeight - 4));
+    const y = (vpHeight - h) / 2;
+    ctx.fillStyle = r0 <= playRatio ? "#4c50a1" : "#c7c9dc";
+    ctx.fillRect(i * barPitch, y, barW, h);
+  }
+}
+
+onMounted(() => {
+  if (scrollViewport.value && typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(() => drawWaveform());
+    resizeObserver.observe(scrollViewport.value);
+  }
+  void nextTick(drawWaveform);
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+});
+
+watch([peaks, zoom, () => props.currentTime, collapsed], () => {
+  void nextTick(drawWaveform);
+});
 
 const dragLabel = ref("");
 const safeDuration = computed(() => Math.max(1, props.duration));
@@ -522,6 +593,7 @@ function onBarPointerUp() {
         ref="scrollViewport"
         class="min-w-0 overflow-x-auto pb-0.5"
         @wheel="handleViewportWheel"
+        @scroll="drawWaveform"
       >
         <div class="grid gap-1.5" :style="{ width: `${zoom * 100}%`, minWidth: '100%' }">
           <!-- Time Ruler -->
@@ -556,23 +628,13 @@ function onBarPointerUp() {
             @pointermove="onTrackPointerMove"
             @pointerup="onTrackPointerUp"
           >
-            <svg
+            <canvas
               v-if="peaks.length"
-              class="size-full block pointer-events-none"
-              :viewBox="`0 0 ${peaks.length} 28`"
-              preserveAspectRatio="none"
+              ref="waveCanvas"
+              class="absolute top-0 bottom-0 block pointer-events-none"
+              :style="{ left: `${canvasOffsetPx}px` }"
               aria-hidden="true"
-            >
-              <rect
-                v-for="(amp, idx) in peaks"
-                :key="idx"
-                :x="idx + 0.15"
-                :y="14 - Math.max(1, amp * 12)"
-                width="0.7"
-                :height="Math.max(2, amp * 24)"
-                :fill="(idx / peaks.length) * safeDuration <= currentTime ? '#4c50a1' : '#c7c9dc'"
-              />
-            </svg>
+            />
             <span v-else class="w-full text-center text-11px text-muted pointer-events-none">
               {{ loadingWave ? "正在提取音频波形…" : "波形不可用（需配置 FFmpeg）" }}
             </span>
