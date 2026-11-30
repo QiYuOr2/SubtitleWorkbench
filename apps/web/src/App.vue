@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
     <p v-if="wb.notice.value" class="banner notice" role="status">{{ wb.notice.value }}</p>
 
     <main v-if="wb.view.value === 'settings'" class="settings-shell">
-      <SettingsPane />
+      <SettingsPane @close="toggleSettings" />
     </main>
 
     <template v-else-if="wb.project.value">
