@@ -2,6 +2,7 @@
 import type { Cue, ReviewState } from "../api";
 import { reviews } from "../subtitles";
 import UiIcon from "../UiIcon.vue";
+import InfoTip from "./InfoTip.vue";
 
 const props = defineProps<{ cue: Cue }>();
 const emit = defineEmits<{
@@ -84,11 +85,11 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
     </div>
 
     <label>
-      译文（中文主字幕）
+      <span class="label-inline">译文 <InfoTip text="中文主字幕" /></span>
       <textarea rows="2" :value="cue.target_text" @input="updateText('target_text', $event)" />
     </label>
     <label>
-      原文（日文副字幕）
+      <span class="label-inline">原文 <InfoTip text="日文副字幕；修改原文后未同步修改的译文将自动标为「可能过期」" /></span>
       <textarea rows="2" :value="cue.source_text" @input="updateText('source_text', $event)" />
     </label>
 

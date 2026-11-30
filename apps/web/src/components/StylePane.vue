@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SubtitleStyle } from "../api";
 import { COLOR_SWATCHES, JA_FONT_OPTIONS, ZH_FONT_OPTIONS } from "../subtitles";
+import InfoTip from "./InfoTip.vue";
 
 const props = defineProps<{ style: SubtitleStyle }>();
 const emit = defineEmits<{
@@ -153,7 +154,7 @@ function updateNumber(
 
       <div class="field-grid">
         <label>
-          底部锚点 <output class="mono">{{ props.style.bottom_anchor }}%</output>
+          <span class="label-inline">底部锚点 <InfoTip text="从画面顶部计，也可直接在视频画面上拖动字幕块调整" /> <output class="mono">{{ props.style.bottom_anchor }}%</output></span>
           <input
             type="range"
             min="50"
@@ -198,7 +199,7 @@ function updateNumber(
       </div>
 
       <label class="toggle-row">
-        <span>仅去掉句末句号「。」（保留句中标点与省略号）</span>
+        <span class="label-inline">仅去掉句末句号「。」 <InfoTip text="只清理文本末尾的句号，保留句中句号、问号与省略号" /></span>
         <input
           type="checkbox"
           :checked="props.style.strip_trailing_period"
