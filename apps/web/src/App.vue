@@ -72,16 +72,31 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose
       :view="wb.view.value"
       :busy="wb.busy.value"
       :dirty="wb.dirty.value"
+      :has-active-job="!!wb.activeJob.value"
       :can-undo="wb.canUndo.value"
       :can-redo="wb.canRedo.value"
       @select-project="wb.selectProject"
       @open-new="openNewProject"
       @open-settings="toggleSettings"
+      @transcribe="wb.startTranscribe"
       @undo="wb.undo"
       @redo="wb.redo"
       @save="wb.run(wb.save)"
       @export-ass="wb.exportASS"
     />
+
+    <div v-if="wb.activeJob.value" class="banner job-banner" role="status">
+      <UiIcon name="AudioLines" />
+      <span>{{ wb.activeJob.value.message }}</span>
+      <button
+        class="btn outline sm"
+        type="button"
+        :disabled="wb.activeJob.value.status === 'cancelling'"
+        @click="wb.cancelActiveJob"
+      >
+        取消
+      </button>
+    </div>
 
     <p v-if="wb.error.value" class="banner" role="alert">
       <UiIcon name="CircleAlert" />{{ wb.error.value }}
@@ -132,7 +147,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose
                 :aria-pressed="wb.panel.value === 'exports'"
                 @click="wb.panel.value = 'exports'"
               >
-                导出记录
+                导出与任务
               </button>
             </div>
           </div>
@@ -162,7 +177,12 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose
               @update="(patch, track) => wb.updateStyle(patch, track)"
             />
 
-            <ExportPane v-else :exports="wb.exports.value" />
+            <ExportPane
+              v-else
+              :exports="wb.exports.value"
+              :jobs="wb.jobs.value"
+              @cancel-job="wb.cancelActiveJob"
+            />
           </div>
         </fieldset>
       </main>
@@ -217,9 +237,13 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose
   border-bottom: 1px solid var(--border);
   font-size: 13px;
 }
-.banner.notice {
+.banner.notice,
+.banner.job-banner {
   background: var(--accent-subtle);
   color: var(--accent);
+}
+.banner.job-banner button {
+  margin-left: auto;
 }
 .workspace-upper {
   flex: 1;

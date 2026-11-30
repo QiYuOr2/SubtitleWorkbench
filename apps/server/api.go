@@ -18,6 +18,7 @@ import (
 
 type api struct {
 	store     store
+	runner    *jobRunner
 	host      string
 	devOrigin string
 	token     string
@@ -43,6 +44,10 @@ func (a api) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("PUT /api/settings", a.updateSettings)
 	mux.HandleFunc("POST /api/tools/check", a.check)
 	mux.HandleFunc("POST /api/system/pick-path", a.pickPath)
+	mux.HandleFunc("GET /api/projects/{id}/jobs", a.listJobs)
+	mux.HandleFunc("POST /api/projects/{id}/jobs", a.createJob)
+	mux.HandleFunc("GET /api/jobs/{id}", a.getJob)
+	mux.HandleFunc("POST /api/jobs/{id}/cancel", a.cancelJob)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "未知接口")
 	})
@@ -348,10 +353,15 @@ func (a api) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &value) {
 		return
 	}
-	value.FFmpeg, value.FFprobe = strings.TrimSpace(value.FFmpeg), strings.TrimSpace(value.FFprobe)
-	for _, path := range []string{value.FFmpeg, value.FFprobe} {
+	value.FFmpeg = strings.TrimSpace(value.FFmpeg)
+	value.FFprobe = strings.TrimSpace(value.FFprobe)
+	value.ASRPython = strings.TrimSpace(value.ASRPython)
+	value.ASRXXLPath = strings.TrimSpace(value.ASRXXLPath)
+	value.ASRModelDir = strings.TrimSpace(value.ASRModelDir)
+	normalizeSettings(&value)
+	for _, path := range []string{value.FFmpeg, value.FFprobe, value.ASRPython, value.ASRXXLPath, value.ASRModelDir} {
 		if path != "" && !filepath.IsAbs(path) {
-			fail(w, http.StatusBadRequest, "工具路径须为绝对路径，留空则使用 PATH")
+			fail(w, http.StatusBadRequest, "工具和模型路径须为绝对路径，留空则使用默认或 PATH")
 			return
 		}
 	}
@@ -367,9 +377,16 @@ func (a api) check(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &value) {
 		return
 	}
+	value.FFmpeg = strings.TrimSpace(value.FFmpeg)
+	value.FFprobe = strings.TrimSpace(value.FFprobe)
+	value.ASRPython = strings.TrimSpace(value.ASRPython)
+	value.ASRXXLPath = strings.TrimSpace(value.ASRXXLPath)
+	value.ASRModelDir = strings.TrimSpace(value.ASRModelDir)
 	send(w, http.StatusOK, []toolStatus{
-		checkTool(r.Context(), "ffmpeg", strings.TrimSpace(value.FFmpeg)),
-		checkTool(r.Context(), "ffprobe", strings.TrimSpace(value.FFprobe)),
+		checkTool(r.Context(), "ffmpeg", value.FFmpeg),
+		checkTool(r.Context(), "ffprobe", value.FFprobe),
+		checkASREngine(r.Context(), value),
+		checkModelDir(value.ASRModelDir),
 	})
 }
 
@@ -395,4 +412,58 @@ func (a api) pickPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, http.StatusOK, map[string]string{"path": selected})
+}
+
+func (a api) listJobs(w http.ResponseWriter, r *http.Request) {
+	items, err := a.store.listJobs(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, items)
+}
+
+func (a api) createJob(w http.ResponseWriter, r *http.Request) {
+	if a.runner == nil {
+		fail(w, http.StatusServiceUnavailable, "后台任务服务尚未初始化")
+		return
+	}
+	var input struct {
+		Kind string `json:"kind"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	item, err := a.runner.enqueue(r.PathValue("id"), input.Kind)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			internal(w, err)
+			return
+		}
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	send(w, http.StatusCreated, item)
+}
+
+func (a api) getJob(w http.ResponseWriter, r *http.Request) {
+	item, err := a.store.getJob(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, item)
+}
+
+func (a api) cancelJob(w http.ResponseWriter, r *http.Request) {
+	if a.runner == nil {
+		fail(w, http.StatusServiceUnavailable, "后台任务服务尚未初始化")
+		return
+	}
+	item, err := a.runner.cancel(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	send(w, http.StatusOK, item)
 }

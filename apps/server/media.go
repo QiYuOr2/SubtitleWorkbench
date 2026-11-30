@@ -52,6 +52,86 @@ func checkTool(ctx context.Context, name, configured string) toolStatus {
 	return report
 }
 
+func checkASREngine(ctx context.Context, cfg settings) toolStatus {
+	normalizeSettings(&cfg)
+	if cfg.ASREngine == "faster-whisper-python" {
+		report := toolStatus{Name: "faster-whisper (Python)"}
+		path, err := toolPath("python", cfg.ASRPython)
+		if err != nil {
+			report.Error = "未找到 Python 解释器，请在上方选择路径"
+			return report
+		}
+		report.Path = path
+		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, path, "-c", "import faster_whisper; print(getattr(faster_whisper, '__version__', 'installed'))").CombinedOutput()
+		if err != nil {
+			report.Error = "该 Python 环境未安装 faster-whisper：" + strings.TrimSpace(string(out))
+			return report
+		}
+		report.Version = "faster-whisper " + strings.TrimSpace(string(out))
+		return report
+	}
+
+	report := toolStatus{Name: "Faster-Whisper-XXL"}
+	path, err := toolPath("faster-whisper-xxl", cfg.ASRXXLPath)
+	if err != nil {
+		report.Error = "未找到 Faster-Whisper-XXL 可执行程序，请在上方选择路径"
+		return report
+	}
+	report.Path = path
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	if err != nil {
+		// Some XXL builds print version or usage with non-zero exit on --version; fallback to file stat check
+		if info, statErr := os.Stat(path); statErr == nil && info.Mode().IsRegular() {
+			report.Version = "可执行文件就绪"
+			return report
+		}
+		report.Error = err.Error()
+		return report
+	}
+	first, _, _ := strings.Cut(string(out), "\n")
+	if strings.TrimSpace(first) == "" {
+		report.Version = "可执行文件就绪"
+	} else {
+		report.Version = strings.TrimSpace(first)
+	}
+	return report
+}
+
+func checkModelDir(configured string) toolStatus {
+	report := toolStatus{Name: "Whisper 模型目录", Path: configured}
+	if strings.TrimSpace(configured) == "" {
+		report.Error = "尚未配置模型目录（自动生成字幕需要）"
+		return report
+	}
+	info, err := os.Stat(configured)
+	if err != nil || !info.IsDir() {
+		report.Error = "模型目录不存在或无法访问"
+		return report
+	}
+	entries, err := os.ReadDir(configured)
+	if err != nil || len(entries) == 0 {
+		report.Error = "模型目录为空"
+		return report
+	}
+	hasBin := false
+	for _, entry := range entries {
+		if entry.Name() == "model.bin" || strings.HasSuffix(entry.Name(), ".bin") || entry.Name() == "config.json" {
+			hasBin = true
+			break
+		}
+	}
+	if !hasBin {
+		report.Version = fmt.Sprintf("目录有效（共 %d 项，未检测到 model.bin，请确认模型格式）", len(entries))
+		return report
+	}
+	report.Version = fmt.Sprintf("模型目录就绪（共 %d 项）", len(entries))
+	return report
+}
+
 func probe(ctx context.Context, ffprobe, path string) (media, error) {
 	if !filepath.IsAbs(path) {
 		return media{}, errors.New("请输入媒体文件的绝对路径")

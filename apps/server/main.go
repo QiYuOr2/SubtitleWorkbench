@@ -75,7 +75,8 @@ func run() error {
 	}
 	defer storage.db.Close()
 
-	application := api{store: storage, host: host, devOrigin: *devOrigin, token: randomID()}
+	runner := newJobRunner(storage, *data)
+	application := api{store: storage, runner: runner, host: host, devOrigin: *devOrigin, token: randomID()}
 	server := &http.Server{
 		Handler:           application.routes(web.Assets()),
 		ReadHeaderTimeout: 5 * time.Second,

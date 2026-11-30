@@ -58,9 +58,18 @@ export interface Export {
   created_at: string;
 }
 
+export type ASREngine = "faster-whisper-xxl" | "faster-whisper-python";
+
 export interface Settings {
   ffmpeg: string;
   ffprobe: string;
+  asr_engine: ASREngine;
+  asr_python: string;
+  asr_xxl_path: string;
+  asr_model_dir: string;
+  asr_language: string;
+  asr_device: string;
+  asr_compute_type: string;
 }
 
 export interface ToolStatus {
@@ -68,6 +77,28 @@ export interface ToolStatus {
   path: string;
   version: string;
   error: string;
+}
+
+export type JobStatus =
+  | "queued"
+  | "running"
+  | "validating"
+  | "succeeded"
+  | "failed"
+  | "cancelling"
+  | "cancelled"
+  | "interrupted";
+
+export interface Job {
+  id: string;
+  project_id: string;
+  kind: string;
+  status: JobStatus;
+  stage: string;
+  message: string;
+  log: string;
+  created_at: string;
+  updated_at: string;
 }
 
 let session: string | undefined;
@@ -102,6 +133,10 @@ export const api = {
   exports: (id: string) => request<Export[]>(`/projects/${id}/exports`),
   export: ({ id, revision }: Project) =>
     request<Export>(`/projects/${id}/exports`, "POST", { revision }),
+  jobs: (id: string) => request<Job[]>(`/projects/${id}/jobs`),
+  createJob: (id: string, kind: "transcribe") =>
+    request<Job>(`/projects/${id}/jobs`, "POST", { kind }),
+  cancelJob: (jobId: string) => request<Job>(`/jobs/${jobId}/cancel`, "POST", {}),
   settings: () => request<Settings>("/settings"),
   saveSettings: (settings: Settings) => request<Settings>("/settings", "PUT", settings),
   checkTools: (settings: Settings) => request<ToolStatus[]>("/tools/check", "POST", settings),

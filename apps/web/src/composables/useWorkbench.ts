@@ -1,8 +1,9 @@
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import {
   api,
   type Cue,
   type Export,
+  type Job,
   type Project,
   type ProjectSummary,
   type SubtitleStyle,
@@ -21,6 +22,7 @@ interface Snapshot {
 }
 
 const MAX_HISTORY = 30;
+const ACTIVE_STATUSES = new Set(["queued", "running", "validating", "cancelling"]);
 
 function cloneSnapshot(project: Project): Snapshot {
   return {
@@ -33,6 +35,7 @@ export function useWorkbench() {
   const projects = ref<ProjectSummary[]>([]);
   const project = ref<Project>();
   const exports = ref<Export[]>([]);
+  const jobs = ref<Job[]>([]);
   const selectedID = ref("");
   const view = ref<"project" | "settings">("project");
   const panel = ref<"cues" | "style" | "exports">("cues");
@@ -47,6 +50,8 @@ export function useWorkbench() {
 
   const undoStack = ref<Snapshot[]>([]);
   const redoStack = ref<Snapshot[]>([]);
+  let pollTimer: number | undefined;
+  let lastFinishedJobID = "";
 
   const orderedCues = computed(() =>
     (project.value?.cues ?? []).slice().sort((a, b) => a.display_start_ms - b.display_start_ms),
@@ -54,8 +59,56 @@ export function useWorkbench() {
   const selected = computed(() =>
     project.value?.cues.find((cue) => cue.id === selectedID.value),
   );
+  const activeJob = computed(() => jobs.value.find((item) => ACTIVE_STATUSES.has(item.status)));
   const canUndo = computed(() => undoStack.value.length > 0);
   const canRedo = computed(() => redoStack.value.length > 0);
+
+  function stopPolling() {
+    if (pollTimer !== undefined) {
+      window.clearInterval(pollTimer);
+      pollTimer = undefined;
+    }
+  }
+
+  function ensurePolling() {
+    if (pollTimer !== undefined || !activeJob.value || !project.value) return;
+    const targetID = project.value.id;
+    pollTimer = window.setInterval(async () => {
+      if (!project.value || project.value.id !== targetID) {
+        stopPolling();
+        return;
+      }
+      try {
+        const list = await api.jobs(targetID);
+        jobs.value = list;
+        const latest = list[0];
+        if (!activeJob.value) {
+          stopPolling();
+          if (latest && latest.id !== lastFinishedJobID) {
+            lastFinishedJobID = latest.id;
+            if (latest.status === "succeeded") {
+              const refreshed = await api.project(targetID);
+              refreshed.style = normalizeStyle(refreshed.style);
+              project.value = refreshed;
+              dirty.value = false;
+              undoStack.value = [];
+              redoStack.value = [];
+              selectedID.value = refreshed.cues[0]?.id ?? "";
+              notice.value = latest.message;
+            } else if (latest.status === "failed") {
+              error.value = latest.message;
+            } else if (latest.status === "cancelled") {
+              notice.value = latest.message;
+            }
+          }
+        }
+      } catch {
+        // Keep polling transiently if local server is busy
+      }
+    }, 1500);
+  }
+
+  onBeforeUnmount(stopPolling);
 
   function recordHistory() {
     if (!project.value) return;
@@ -101,10 +154,13 @@ export function useWorkbench() {
     }
   }
 
-  function applyProject(item: Project, records: Export[]) {
+  function applyProject(item: Project, records: Export[], projectJobs: Job[]) {
+    stopPolling();
     item.style = normalizeStyle(item.style);
     project.value = item;
     exports.value = records;
+    jobs.value = projectJobs;
+    lastFinishedJobID = projectJobs[0]?.id ?? "";
     view.value = "project";
     panel.value = "cues";
     currentTime.value = 0;
@@ -112,6 +168,7 @@ export function useWorkbench() {
     undoStack.value = [];
     redoStack.value = [];
     selectedID.value = item.cues[0]?.id ?? "";
+    ensurePolling();
   }
 
   function canSwitch() {
@@ -122,7 +179,14 @@ export function useWorkbench() {
     await run(async () => {
       projects.value = await api.projects();
       const latest = projects.value[0];
-      if (latest) applyProject(await api.project(latest.id), await api.exports(latest.id));
+      if (latest) {
+        const [item, records, projectJobs] = await Promise.all([
+          api.project(latest.id),
+          api.exports(latest.id),
+          api.jobs(latest.id),
+        ]);
+        applyProject(item, records, projectJobs);
+      }
     });
   }
 
@@ -133,7 +197,12 @@ export function useWorkbench() {
     }
     if (!canSwitch()) return;
     void run(async () => {
-      applyProject(await api.project(id), await api.exports(id));
+      const [item, records, projectJobs] = await Promise.all([
+        api.project(id),
+        api.exports(id),
+        api.jobs(id),
+      ]);
+      applyProject(item, records, projectJobs);
     });
   }
 
@@ -143,7 +212,7 @@ export function useWorkbench() {
     await run(async () => {
       const item = await api.create(name, mediaPath);
       projects.value.unshift({ id: item.id, name: item.name, revision: item.revision });
-      applyProject(item, []);
+      applyProject(item, [], []);
       created = true;
     }, true);
     return created;
@@ -292,6 +361,27 @@ export function useWorkbench() {
     dirty.value = false;
   }
 
+  function startTranscribe() {
+    if (!project.value || activeJob.value) return;
+    void run(async () => {
+      await save();
+      if (!project.value) return;
+      const created = await api.createJob(project.value.id, "transcribe");
+      jobs.value.unshift(created);
+      notice.value = "已开始提取音轨并识别字幕，可在顶部或「导出与任务」查看进度";
+      ensurePolling();
+    });
+  }
+
+  function cancelActiveJob() {
+    const current = activeJob.value;
+    if (!current) return;
+    void run(async () => {
+      const updated = await api.cancelJob(current.id);
+      jobs.value = jobs.value.map((item) => (item.id === updated.id ? updated : item));
+    });
+  }
+
   function exportASS() {
     void run(async () => {
       await save();
@@ -307,6 +397,8 @@ export function useWorkbench() {
     projects,
     project,
     exports,
+    jobs,
+    activeJob,
     selectedID,
     selected,
     orderedCues,
@@ -335,6 +427,8 @@ export function useWorkbench() {
     setTimingMode,
     importCuesFromFile,
     save,
+    startTranscribe,
+    cancelActiveJob,
     exportASS,
     undo,
     redo,

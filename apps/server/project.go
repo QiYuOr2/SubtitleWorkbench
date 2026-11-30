@@ -64,8 +64,15 @@ type project struct {
 }
 
 type settings struct {
-	FFmpeg  string `json:"ffmpeg"`
-	FFprobe string `json:"ffprobe"`
+	FFmpeg         string `json:"ffmpeg"`
+	FFprobe        string `json:"ffprobe"`
+	ASREngine      string `json:"asr_engine"`
+	ASRPython      string `json:"asr_python"`
+	ASRXXLPath     string `json:"asr_xxl_path"`
+	ASRModelDir    string `json:"asr_model_dir"`
+	ASRLanguage    string `json:"asr_language"`
+	ASRDevice      string `json:"asr_device"`
+	ASRComputeType string `json:"asr_compute_type"`
 }
 
 type export struct {
@@ -73,6 +80,33 @@ type export struct {
 	Revision int    `json:"revision"`
 	Name     string `json:"name"`
 	Created  string `json:"created_at"`
+}
+
+type job struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Kind      string `json:"kind"`
+	Status    string `json:"status"`
+	Stage     string `json:"stage"`
+	Message   string `json:"message"`
+	Log       string `json:"log"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func normalizeSettings(s *settings) {
+	if s.ASREngine != "faster-whisper-python" && s.ASREngine != "faster-whisper-xxl" {
+		s.ASREngine = "faster-whisper-xxl"
+	}
+	if s.ASRLanguage == "" {
+		s.ASRLanguage = "ja"
+	}
+	if s.ASRDevice == "" {
+		s.ASRDevice = "cpu"
+	}
+	if s.ASRComputeType == "" {
+		s.ASRComputeType = "int8"
+	}
 }
 
 func defaultStyle(videoHeight int) style {
@@ -161,7 +195,16 @@ func openStore(path string) (store, error) {
 		CREATE TABLE IF NOT EXISTS settings (
 			id INTEGER PRIMARY KEY CHECK (id = 1), document BLOB NOT NULL
 		);
-	`)
+		CREATE TABLE IF NOT EXISTS jobs (
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+			kind TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL,
+			message TEXT NOT NULL, log TEXT NOT NULL,
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+		);
+		UPDATE jobs
+		SET status = 'interrupted', stage = 'interrupted', message = '服务重启导致任务中断，请重新发起', updated_at = ?
+		WHERE status IN ('queued', 'running', 'validating');
+	`, now())
 	if err != nil {
 		db.Close()
 		return store{}, err
@@ -234,21 +277,73 @@ func (s store) settings() (settings, error) {
 	var data []byte
 	err := s.db.QueryRow("SELECT document FROM settings WHERE id = 1").Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
+		normalizeSettings(&result)
 		return result, nil
 	}
 	if err != nil {
 		return result, err
 	}
-	return result, json.Unmarshal(data, &result)
+	if err := json.Unmarshal(data, &result); err != nil {
+		return result, err
+	}
+	normalizeSettings(&result)
+	return result, nil
 }
 
 func (s store) setSettings(value settings) error {
+	normalizeSettings(&value)
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
 	_, err = s.db.Exec("INSERT INTO settings VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET document = excluded.document", data)
 	return err
+}
+
+func (s store) createJob(item job) error {
+	_, err := s.db.Exec(
+		"INSERT INTO jobs (id, project_id, kind, status, stage, message, log, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		item.ID, item.ProjectID, item.Kind, item.Status, item.Stage, item.Message, item.Log, item.CreatedAt, item.UpdatedAt,
+	)
+	return err
+}
+
+func (s store) updateJob(item job) error {
+	item.UpdatedAt = now()
+	_, err := s.db.Exec(
+		"UPDATE jobs SET status = ?, stage = ?, message = ?, log = ?, updated_at = ? WHERE id = ?",
+		item.Status, item.Stage, item.Message, item.Log, item.UpdatedAt, item.ID,
+	)
+	return err
+}
+
+func (s store) getJob(id string) (job, error) {
+	var item job
+	err := s.db.QueryRow(
+		"SELECT id, project_id, kind, status, stage, message, log, created_at, updated_at FROM jobs WHERE id = ?",
+		id,
+	).Scan(&item.ID, &item.ProjectID, &item.Kind, &item.Status, &item.Stage, &item.Message, &item.Log, &item.CreatedAt, &item.UpdatedAt)
+	return item, err
+}
+
+func (s store) listJobs(projectID string) ([]job, error) {
+	rows, err := s.db.Query(
+		"SELECT id, project_id, kind, status, stage, message, log, created_at, updated_at FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 20",
+		projectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []job{}
+	for rows.Next() {
+		var item job
+		if err := rows.Scan(&item.ID, &item.ProjectID, &item.Kind, &item.Status, &item.Stage, &item.Message, &item.Log, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 func (s store) saveExport(item project, output export) (bool, error) {

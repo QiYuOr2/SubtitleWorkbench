@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { api, type Settings, type ToolStatus } from "./api";
+import InfoTip from "./components/InfoTip.vue";
 import UiIcon from "./UiIcon.vue";
 
 const settings = ref<Settings>();
 const tools = ref<ToolStatus[]>([]);
 const busy = ref(false);
-const picking = ref<"" | "ffmpeg" | "ffprobe">("");
+const picking = ref<string>("");
 const error = ref("");
 const feedback = ref("");
 
@@ -18,12 +19,16 @@ onMounted(async () => {
   }
 });
 
-async function browseTool(field: "ffmpeg" | "ffprobe") {
+async function browsePath(
+  field: "ffmpeg" | "ffprobe" | "asr_xxl_path" | "asr_python" | "asr_model_dir",
+  kind: "file" | "folder",
+  preset?: "media" | "exe",
+) {
   if (!settings.value || busy.value || picking.value) return;
   picking.value = field;
   error.value = "";
   try {
-    const result = await api.pickPath("file", "exe");
+    const result = await api.pickPath(kind, preset);
     if (result.path) {
       settings.value[field] = result.path;
       tools.value = [];
@@ -34,6 +39,11 @@ async function browseTool(field: "ffmpeg" | "ffprobe") {
   } finally {
     picking.value = "";
   }
+}
+
+function resetCheck() {
+  tools.value = [];
+  feedback.value = "";
 }
 
 async function submit(action: "save" | "check") {
@@ -63,63 +73,191 @@ async function submit(action: "save" | "check") {
     <form v-if="settings" @submit.prevent="submit('save')">
       <h2>媒体工具</h2>
       <label>
-        FFmpeg
+        <span class="label-inline">FFmpeg <InfoTip text="留空则自动从系统 PATH 查找" /></span>
         <div class="path-field">
           <input
             v-model="settings.ffmpeg"
             placeholder="留空则使用 PATH"
             :disabled="busy || picking === 'ffmpeg'"
-            @input="
-              tools = [];
-              feedback = '';
-            "
+            @input="resetCheck"
           />
           <button
             class="btn outline sm"
             type="button"
             :disabled="busy || !!picking"
-            @click="browseTool('ffmpeg')"
+            @click="browsePath('ffmpeg', 'file', 'exe')"
           >
             {{ picking === "ffmpeg" ? "选择中…" : "浏览…" }}
           </button>
         </div>
       </label>
       <label>
-        ffprobe
+        <span class="label-inline">ffprobe <InfoTip text="留空则自动从系统 PATH 查找" /></span>
         <div class="path-field">
           <input
             v-model="settings.ffprobe"
             placeholder="留空则使用 PATH"
             :disabled="busy || picking === 'ffprobe'"
-            @input="
-              tools = [];
-              feedback = '';
-            "
+            @input="resetCheck"
           />
           <button
             class="btn outline sm"
             type="button"
             :disabled="busy || !!picking"
-            @click="browseTool('ffprobe')"
+            @click="browsePath('ffprobe', 'file', 'exe')"
           >
             {{ picking === "ffprobe" ? "选择中…" : "浏览…" }}
           </button>
         </div>
       </label>
+
+      <h2 class="section-gap">语音识别与模型</h2>
+      <label>
+        识别引擎
+        <select v-model="settings.asr_engine" :disabled="busy" @change="resetCheck">
+          <option value="faster-whisper-xxl">Faster-Whisper-XXL (独立可执行程序)</option>
+          <option value="faster-whisper-python">faster-whisper (本地 Python 环境)</option>
+        </select>
+      </label>
+
+      <label v-if="settings.asr_engine === 'faster-whisper-xxl'">
+        <span class="label-inline">
+          Faster-Whisper-XXL 程序路径
+          <InfoTip text="选择 faster-whisper-xxl.exe 的绝对路径，留空则从 PATH 查找" />
+        </span>
+        <div class="path-field">
+          <input
+            v-model="settings.asr_xxl_path"
+            placeholder="例如 D:\Tools\Faster-Whisper-XXL\faster-whisper-xxl.exe"
+            :disabled="busy || picking === 'asr_xxl_path'"
+            @input="resetCheck"
+          />
+          <button
+            class="btn outline sm"
+            type="button"
+            :disabled="busy || !!picking"
+            @click="browsePath('asr_xxl_path', 'file', 'exe')"
+          >
+            {{ picking === "asr_xxl_path" ? "选择中…" : "浏览…" }}
+          </button>
+        </div>
+      </label>
+
+      <label v-else>
+        <span class="label-inline">
+          Python 解释器路径
+          <InfoTip text="选择已安装 faster-whisper 的独立 Python 虚拟环境 python.exe" />
+        </span>
+        <div class="path-field">
+          <input
+            v-model="settings.asr_python"
+            placeholder="例如 D:\Envs\asr\Scripts\python.exe"
+            :disabled="busy || picking === 'asr_python'"
+            @input="resetCheck"
+          />
+          <button
+            class="btn outline sm"
+            type="button"
+            :disabled="busy || !!picking"
+            @click="browsePath('asr_python', 'file', 'exe')"
+          >
+            {{ picking === "asr_python" ? "选择中…" : "浏览…" }}
+          </button>
+        </div>
+      </label>
+
+      <label>
+        <span class="label-inline">
+          Whisper 模型目录
+          <InfoTip text="选择本地已下载的 Whisper 模型文件夹（如 faster-whisper-large-v2），不会自动联网下载" />
+        </span>
+        <div class="path-field">
+          <input
+            v-model="settings.asr_model_dir"
+            placeholder="例如 D:\SubtitleModels\faster-whisper-large-v2"
+            :disabled="busy || picking === 'asr_model_dir'"
+            @input="resetCheck"
+          />
+          <button
+            class="btn outline sm"
+            type="button"
+            :disabled="busy || !!picking"
+            @click="browsePath('asr_model_dir', 'folder')"
+          >
+            {{ picking === "asr_model_dir" ? "选择中…" : "浏览…" }}
+          </button>
+        </div>
+      </label>
+
+      <div class="field-grid-3">
+        <label>
+          源语言
+          <select v-model="settings.asr_language" :disabled="busy">
+            <option value="ja">日语 (ja)</option>
+            <option value="zh">中文 (zh)</option>
+            <option value="en">英语 (en)</option>
+            <option value="auto">自动检测</option>
+          </select>
+        </label>
+        <label>
+          推理设备
+          <select v-model="settings.asr_device" :disabled="busy">
+            <option value="cpu">CPU</option>
+            <option value="cuda">CUDA (NVIDIA)</option>
+            <option value="auto">自动</option>
+          </select>
+        </label>
+        <label>
+          计算精度
+          <select v-model="settings.asr_compute_type" :disabled="busy">
+            <option value="int8">int8</option>
+            <option value="float16">float16</option>
+            <option value="int8_float16">int8_float16</option>
+            <option value="float32">float32</option>
+          </select>
+        </label>
+      </div>
+
       <div class="actions">
         <button class="btn outline" type="button" :disabled="busy || !!picking" @click="submit('check')">
-          检测工具
+          检测工具与模型
         </button>
         <button class="btn primary" type="submit" :disabled="busy || !!picking">保存设置</button>
         <span class="muted" role="status">{{ feedback }}</span>
       </div>
+
       <dl v-if="tools.length" class="tool-results">
-        <div v-for="tool in tools" :key="tool.name">
+        <div v-for="tool in tools" :key="tool.name" class="tool-item">
           <dt>{{ tool.name }}</dt>
-          <dd>{{ tool.version || tool.error }}</dd>
+          <dd :class="{ 'is-err': !!tool.error }">{{ tool.version || tool.error }}</dd>
           <dd v-if="tool.path" class="muted mono">{{ tool.path }}</dd>
         </div>
       </dl>
     </form>
   </div>
 </template>
+
+<style scoped>
+.section-gap {
+  margin-top: 12px;
+}
+.field-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.tool-item {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--subtle);
+}
+.is-err {
+  color: var(--stale-ink);
+}
+@media (max-width: 640px) {
+  .field-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

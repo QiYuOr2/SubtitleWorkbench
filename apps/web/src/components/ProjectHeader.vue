@@ -8,6 +8,7 @@ defineProps<{
   view: "project" | "settings";
   busy: boolean;
   dirty: boolean;
+  hasActiveJob: boolean;
   canUndo: boolean;
   canRedo: boolean;
 }>();
@@ -16,6 +17,7 @@ const emit = defineEmits<{
   selectProject: [id: string];
   openNew: [];
   openSettings: [];
+  transcribe: [];
   undo: [];
   redo: [];
   save: [];
@@ -63,6 +65,14 @@ const emit = defineEmits<{
 
     <div class="topbar-right">
       <template v-if="project && view === 'project'">
+        <button
+          class="btn outline sm"
+          type="button"
+          :disabled="busy || hasActiveJob"
+          @click="emit('transcribe')"
+        >
+          <UiIcon name="AudioLines" /> {{ hasActiveJob ? "识别中…" : "提取并识别" }}
+        </button>
         <button
           class="btn ghost sm"
           type="button"
