@@ -22,6 +22,17 @@ function selectCue(id: string) {
   if (cue) mediaPane.value?.seek(cue.display_start_ms);
 }
 
+function handleTimeUpdate(ms: number) {
+  wb.currentTime.value = ms;
+  const active = wb.orderedCues.value.find(
+    (cue) => cue.display_start_ms <= ms && ms < cue.display_end_ms,
+  );
+  if (!active || active.id === wb.selectedID.value) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  wb.selectedID.value = active.id;
+}
+
 function addCue() {
   const cue = wb.addCue();
   if (cue) mediaPane.value?.seek(cue.display_start_ms);
@@ -91,7 +102,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeClose
           :key="wb.project.value.id"
           :project="wb.project.value"
           :selectedID="wb.selectedID.value"
-          @time="wb.currentTime.value = $event"
+          @time="handleTimeUpdate"
           @update-anchor="wb.updateStyle({ bottom_anchor: $event }, false)"
         />
 

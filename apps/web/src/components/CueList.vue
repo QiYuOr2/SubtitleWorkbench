@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { Cue } from "../api";
 import { formatSubtitleText, reviews, timecode } from "../subtitles";
 import UiIcon from "../UiIcon.vue";
@@ -18,6 +18,17 @@ const emit = defineEmits<{
 
 const upload = ref<HTMLInputElement>();
 const filter = ref<"all" | "pending" | "stale">("all");
+const listContainer = ref<HTMLDivElement>();
+
+watch(
+  () => props.selectedID,
+  async (id) => {
+    if (!id) return;
+    await nextTick();
+    const el = listContainer.value?.querySelector<HTMLElement>(`[data-cue-id="${CSS.escape(id)}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  },
+);
 
 const pendingCount = computed(
   () =>
@@ -97,13 +108,14 @@ function handleFileChange(event: Event) {
 
     <h2 id="subtitles-heading" class="sr-only">双语字幕列表</h2>
 
-    <div v-if="filteredCues.length" class="cue-list-scroll">
+    <div v-if="filteredCues.length" ref="listContainer" class="cue-list-scroll">
       <button
         v-for="cue in filteredCues"
         :key="cue.id"
         type="button"
         class="cue-row"
         :class="{ 'is-selected': cue.id === selectedID }"
+        :data-cue-id="cue.id"
         :aria-pressed="cue.id === selectedID"
         @click="emit('select', cue.id)"
       >
@@ -174,7 +186,7 @@ function handleFileChange(event: Event) {
   max-height: 224px;
   overflow-y: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 0;
   display: flex;
   flex-direction: column;
 }

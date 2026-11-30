@@ -125,8 +125,7 @@ function updateReview(key: "source" | "translation" | "speaker", event: Event) {
 
 <style scoped>
 .cue-editor {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
+  padding-top: 4px;
   display: grid;
   gap: 10px;
 }
