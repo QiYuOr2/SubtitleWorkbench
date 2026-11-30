@@ -263,7 +263,9 @@ async function submit(action: "save" | "check") {
       <label v-if="settings.asr_engine === 'faster-whisper-xxl'">
         <span class="label-inline">
           说话人分离
-          <InfoTip text="开启后 Faster-Whisper-XXL 会自动标记 SPEAKER_00 等匿名角色，并汇总到项目「角色」页供一键重命名（需对应分离模型支持）" />
+          <InfoTip
+            :text="`关闭：仅识别台词、速度最快，角色手工标注\npyannote_v3.1：主流通用分离模型，适合安静对话与清晰访谈\nreverb_v1：Rev 开源微调模型，抗环境音/混响/BGM 干扰通常更稳\n注：开启需 Faster-Whisper-XXL 具备对应分离模型，结果会汇总到「角色」页`"
+          />
         </span>
         <select v-model="settings.asr_diarize" :disabled="busy">
           <option value="">关闭（仅识别台词，角色人工标注）</option>
