@@ -91,7 +91,7 @@ const captionBoxStyle = computed(() => {
     bottom: `${100 - layout.bottom_anchor}%`,
     left: `${layout.safe_margin_pct}%`,
     right: `${layout.safe_margin_pct}%`,
-    backgroundColor: `rgb(12 12 16 / ${(layout.box_opacity / 100).toFixed(2)})`,
+    backgroundColor: layout.show_box ? `rgb(12 12 16 / ${(layout.box_opacity / 100).toFixed(2)})` : "transparent",
     "--target-size": `${(layout.target_size / width) * 100}cqw`,
     "--source-size": `${(layout.source_size / width) * 100}cqw`,
     "--target-font": `"${layout.target_font}", "Microsoft YaHei UI", sans-serif`,

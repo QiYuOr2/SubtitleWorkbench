@@ -121,3 +121,26 @@ func TestCompileASSSortsAndAppliesBilingualStyle(t *testing.T) {
 		t.Fatalf("expected ja-top order with independent font/size/color: %s", ass)
 	}
 }
+
+func TestCompileASSBoxLayer(t *testing.T) {
+	item := project{
+		ID:       "p-box",
+		Name:     "BoxTest",
+		Revision: 1,
+		Media:    media{Width: 1920, Height: 1080},
+		Style: style{
+			TargetSize: 52, SourceSize: 38, BottomAnchor: 92,
+			ShowBox: true, BoxOpacity: 70, OutlineWidth: 2,
+		},
+		Cues: []cue{{ID: "c1", SpeechStart: 1000, SpeechEnd: 2000, DisplayStart: 1000, DisplayEnd: 2000, Source: "原文", Target: "译文"}},
+	}
+	withBox := compileASS(item)
+	if !strings.Contains(withBox, "Style: Box,") || !strings.Contains(withBox, "Dialogue: 0,0:00:01.00,0:00:02.00,Box,") {
+		t.Fatalf("expected Box layer when ShowBox=true: %s", withBox)
+	}
+	item.Style.ShowBox = false
+	withoutBox := compileASS(item)
+	if strings.Contains(withoutBox, "Dialogue: 0,0:00:01.00,0:00:02.00,Box,") {
+		t.Fatalf("expected no Box dialogue when ShowBox=false: %s", withoutBox)
+	}
+}

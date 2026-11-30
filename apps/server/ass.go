@@ -64,8 +64,11 @@ func compileASS(item project) string {
 	if item.Style.TargetWeight >= 600 {
 		targetBoldFlag = -1
 	}
-	fmt.Fprintf(&ass, "Style: Target,%s,%d,%s,&H00FFFFFF,&H00000000,%s,%d,0,0,0,100,100,0,0,1,%d,0,2,%d,%d,0,1\n",
-		targetFont, item.Style.TargetSize, targetColor, backColor, targetBoldFlag, item.Style.OutlineWidth, marginX, marginX)
+	boxPad := max(8, item.Style.TargetSize/5)
+	fmt.Fprintf(&ass, "Style: Box,%s,%d,&HFF000000,&HFF000000,%s,&HFF000000,%d,0,0,0,100,100,0,0,3,%d,0,2,%d,%d,0,1\n",
+		targetFont, item.Style.TargetSize, backColor, targetBoldFlag, boxPad, marginX, marginX)
+	fmt.Fprintf(&ass, "Style: Target,%s,%d,%s,&H00FFFFFF,&H00000000,&H00000000,%d,0,0,0,100,100,0,0,1,%d,0,2,%d,%d,0,1\n",
+		targetFont, item.Style.TargetSize, targetColor, targetBoldFlag, item.Style.OutlineWidth, marginX, marginX)
 	ass.WriteString("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 	speakerByKey := make(map[string]speakerProfile, len(item.Speakers))
 	for _, sp := range item.Speakers {
@@ -129,7 +132,32 @@ func compileASS(item project) string {
 			text = sourcePart
 		}
 		name := strings.NewReplacer(",", "，", "\n", " ", "\r", " ").Replace(zhSpeaker)
-		fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Target,%s,0,0,0,,{\\pos(%d,%d)}%s\n",
+		if item.Style.ShowBox && item.Style.BoxOpacity > 0 {
+			boxSourcePart := ""
+			if source != "" {
+				boxSourcePart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&}%s`, sourceFont, item.Style.SourceSize, item.Style.SourceWeight, source)
+			}
+			boxTargetPart := ""
+			if target != "" {
+				boxTargetPart = fmt.Sprintf(`{\fn%s\fs%d\b%d\1a&HFF&}%s`, targetFont, item.Style.TargetSize, item.Style.TargetWeight, target)
+			}
+			var boxText string
+			switch {
+			case boxTargetPart != "" && boxSourcePart != "":
+				if item.Style.Order == "ja-top" {
+					boxText = boxSourcePart + `\N` + boxTargetPart
+				} else {
+					boxText = boxTargetPart + `\N` + boxSourcePart
+				}
+			case boxTargetPart != "":
+				boxText = boxTargetPart
+			default:
+				boxText = boxSourcePart
+			}
+			fmt.Fprintf(&ass, "Dialogue: 0,%s,%s,Box,%s,0,0,0,,{\\pos(%d,%d)}%s\n",
+				assTime(start), assTime(end), name, width/2, anchor, boxText)
+		}
+		fmt.Fprintf(&ass, "Dialogue: 1,%s,%s,Target,%s,0,0,0,,{\\pos(%d,%d)}%s\n",
 			assTime(start), assTime(end), name, width/2, anchor, text)
 	}
 	return ass.String()

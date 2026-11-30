@@ -50,6 +50,7 @@ export function normalizeStyle(style?: Partial<SubtitleStyle>): SubtitleStyle {
     source_color: style?.source_color || "#E5E7EB",
     order: style?.order === "ja-top" ? "ja-top" : "zh-top",
     bottom_anchor: style?.bottom_anchor ?? 92,
+    show_box: style?.show_box ?? true,
     box_opacity: style?.box_opacity ?? 68,
     outline_width: style?.outline_width ?? 2,
     safe_margin_pct: style?.safe_margin_pct ?? 5,

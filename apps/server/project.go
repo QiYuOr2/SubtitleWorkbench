@@ -50,6 +50,7 @@ type style struct {
 	SourceColor         string `json:"source_color"`
 	Order               string `json:"order"`
 	BottomAnchor        int    `json:"bottom_anchor"`
+	ShowBox             bool   `json:"show_box"`
 	BoxOpacity          int    `json:"box_opacity"`
 	OutlineWidth        int    `json:"outline_width"`
 	SafeMarginPct       int    `json:"safe_margin_pct"`
@@ -144,6 +145,7 @@ func defaultStyle(videoHeight int) style {
 		SourceColor:   "#E5E7EB",
 		Order:         "zh-top",
 		BottomAnchor:  92,
+		ShowBox:       true,
 		BoxOpacity:    68,
 		OutlineWidth:  2,
 		SafeMarginPct: 5,

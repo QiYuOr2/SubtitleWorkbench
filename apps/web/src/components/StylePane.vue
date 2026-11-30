@@ -174,6 +174,18 @@ function updateNumber(
         </div>
       </div>
 
+      <label class="toggle-row">
+        <span class="label-inline">
+          显示字幕底框
+          <InfoTip text="开启后将在画面预览、FFmpeg 验收帧与压制视频中渲染半透明深色背景底框" />
+        </span>
+        <input
+          type="checkbox"
+          :checked="props.style.show_box"
+          @change="emit('update', { show_box: ($event.target as HTMLInputElement).checked })"
+        />
+      </label>
+
       <div class="field-grid">
         <label>
           <span class="label-inline">底部锚点 <InfoTip text="从画面顶部计，也可直接在视频画面上拖动字幕块调整" /> <output class="mono">{{ props.style.bottom_anchor }}%</output></span>
@@ -185,12 +197,13 @@ function updateNumber(
             @input="updateNumber('bottom_anchor', $event, false)"
           />
         </label>
-        <label>
-          底框不透明度 <output class="mono">{{ props.style.box_opacity }}%</output>
+        <label :class="{ muted: !props.style.show_box }">
+          底框不透明度 <output class="mono">{{ props.style.show_box ? `${props.style.box_opacity}%` : "已关闭" }}</output>
           <input
             type="range"
             min="0"
             max="100"
+            :disabled="!props.style.show_box"
             :value="props.style.box_opacity"
             @input="updateNumber('box_opacity', $event, false)"
           />
