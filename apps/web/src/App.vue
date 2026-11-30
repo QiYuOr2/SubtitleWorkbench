@@ -252,6 +252,7 @@ onBeforeUnmount(() => {
       </main>
 
       <TimelineDock
+        :project-id="wb.project.value.id"
         :cues="wb.orderedCues.value"
         :duration="wb.project.value.media.duration_ms"
         :current-time="wb.currentTime.value"

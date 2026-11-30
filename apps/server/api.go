@@ -37,6 +37,7 @@ func (a api) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/projects/{id}", a.get)
 	mux.HandleFunc("PUT /api/projects/{id}", a.edit)
 	mux.HandleFunc("GET /api/media/{id}", a.media)
+	mux.HandleFunc("GET /api/media/{id}/waveform", a.waveform)
 	mux.HandleFunc("GET /api/projects/{id}/exports", a.exports)
 	mux.HandleFunc("POST /api/projects/{id}/exports", a.createExport)
 	mux.HandleFunc("GET /api/exports/{id}", a.download)
@@ -470,4 +471,44 @@ func (a api) cancelJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, http.StatusOK, item)
+}
+
+func (a api) waveform(w http.ResponseWriter, r *http.Request) {
+	item, path, err := a.store.project(r.PathValue("id"))
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	var cachePath string
+	if a.runner != nil && a.runner.dataDir != "" {
+		cacheDir := filepath.Join(a.runner.dataDir, "projects", item.ID, "artifacts")
+		_ = os.MkdirAll(cacheDir, 0700)
+		cachePath = filepath.Join(cacheDir, "waveform.json")
+		if cached, err := os.ReadFile(cachePath); err == nil {
+			var payload struct {
+				Peaks []float64 `json:"peaks"`
+			}
+			if json.Unmarshal(cached, &payload) == nil && len(payload.Peaks) > 0 {
+				send(w, http.StatusOK, payload)
+				return
+			}
+		}
+	}
+	cfg, err := a.store.settings()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	peaks, err := computeWaveform(r.Context(), cfg.FFmpeg, path, 360)
+	if err != nil {
+		fail(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	payload := map[string]any{"peaks": peaks}
+	if cachePath != "" {
+		if encoded, err := json.Marshal(payload); err == nil {
+			_ = os.WriteFile(cachePath, encoded, 0600)
+		}
+	}
+	send(w, http.StatusOK, payload)
 }

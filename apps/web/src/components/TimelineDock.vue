@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { api } from "../api";
 import type { Cue } from "../api";
 import { timecode, type TimingMode } from "../subtitles";
 
 const props = defineProps<{
+  projectId: string;
   cues: Cue[];
   duration: number;
   currentTime: number;
@@ -25,6 +27,26 @@ const emit = defineEmits<{
 }>();
 
 const collapsed = ref(false);
+const peaks = ref<number[]>([]);
+const loadingWave = ref(false);
+
+watch(
+  () => props.projectId,
+  async (id) => {
+    peaks.value = [];
+    if (!id) return;
+    loadingWave.value = true;
+    try {
+      const res = await api.waveform(id);
+      if (props.projectId === id) peaks.value = res.peaks ?? [];
+    } catch {
+      peaks.value = [];
+    } finally {
+      if (props.projectId === id) loadingWave.value = false;
+    }
+  },
+  { immediate: true },
+);
 const dragLabel = ref("");
 const safeDuration = computed(() => Math.max(1, props.duration));
 
@@ -186,6 +208,32 @@ function onBarPointerUp() {
 
     <div v-show="!collapsed" class="timeline-lanes">
       <div class="lane-row">
+        <span class="lane-label">音频波形</span>
+        <div class="lane-track wave-track" @click="handleTrackClick">
+          <svg
+            v-if="peaks.length"
+            class="wave-svg"
+            :viewBox="`0 0 ${peaks.length} 24`"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <rect
+              v-for="(amp, idx) in peaks"
+              :key="idx"
+              :x="idx + 0.15"
+              :y="12 - Math.max(1, amp * 10.5)"
+              width="0.7"
+              :height="Math.max(2, amp * 21)"
+              :fill="(idx / peaks.length) * safeDuration <= currentTime ? '#4c50a1' : '#c7c9dc'"
+            />
+          </svg>
+          <span v-else class="wave-placeholder muted">
+            {{ loadingWave ? "正在提取音频波形…" : "波形不可用（需配置 FFmpeg）" }}
+          </span>
+          <div class="playhead" :style="{ left: percent(currentTime) }" aria-hidden="true" />
+        </div>
+      </div>
+      <div class="lane-row">
         <span class="lane-label">语音区间</span>
         <div class="lane-track" @click="handleTrackClick">
           <button
@@ -333,6 +381,22 @@ function onBarPointerUp() {
 }
 .cue-handle:hover {
   background: rgb(255 255 255 / 0.35);
+}
+.wave-track {
+  display: flex;
+  align-items: center;
+}
+.wave-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.wave-placeholder {
+  width: 100%;
+  text-align: center;
+  font-size: 11px;
+  pointer-events: none;
 }
 .playhead {
   position: absolute;

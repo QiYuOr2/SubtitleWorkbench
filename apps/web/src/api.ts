@@ -136,6 +136,7 @@ async function request<T>(path: string, method = "GET", data?: unknown): Promise
 
 export const api = {
   projects: () => request<ProjectSummary[]>("/projects"),
+  waveform: (id: string) => request<{ peaks: number[] }>(`/media/${id}/waveform`),
   project: (id: string) => request<Project>("/projects/" + id),
   create: (name: string, media_path: string) =>
     request<Project>("/projects", "POST", { name, media_path }),

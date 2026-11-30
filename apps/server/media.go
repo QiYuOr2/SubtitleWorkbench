@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,4 +188,53 @@ func probe(ctx context.Context, ffprobe, path string) (media, error) {
 		return media{}, errors.New("文件中没有可用的音视频轨道")
 	}
 	return item, nil
+}
+
+func computeWaveform(ctx context.Context, ffmpeg, path string, buckets int) ([]float64, error) {
+	if buckets <= 0 {
+		buckets = 360
+	}
+	program, err := toolPath("ffmpeg", ffmpeg)
+	if err != nil {
+		return nil, errors.New("找不到 FFmpeg，无法提取波形")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	data, err := exec.CommandContext(ctx, program,
+		"-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "-",
+	).Output()
+	if err != nil {
+		return nil, fmt.Errorf("提取音频波形失败：%w", err)
+	}
+	totalSamples := len(data) / 2
+	if totalSamples == 0 {
+		return make([]float64, buckets), nil
+	}
+	peaks := make([]float64, buckets)
+	maxPeak := 0.0
+	for i := 0; i < buckets; i++ {
+		start := i * totalSamples / buckets
+		end := (i + 1) * totalSamples / buckets
+		if end <= start {
+			end = min(totalSamples, start+1)
+		}
+		peak := 0.0
+		for j := start; j < end; j++ {
+			sample := int16(binary.LittleEndian.Uint16(data[j*2 : j*2+2]))
+			amp := math.Abs(float64(sample)) / 32768.0
+			if amp > peak {
+				peak = amp
+			}
+		}
+		peaks[i] = peak
+		if peak > maxPeak {
+			maxPeak = peak
+		}
+	}
+	if maxPeak > 0 {
+		for i := range peaks {
+			peaks[i] = math.Round((peaks[i]/maxPeak)*1000) / 1000
+		}
+	}
+	return peaks, nil
 }
