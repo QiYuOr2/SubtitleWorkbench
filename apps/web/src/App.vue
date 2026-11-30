@@ -38,6 +38,27 @@ function stepCue(delta: number) {
 
 function handleKeydown(event: KeyboardEvent) {
   if (wb.view.value !== "project" || !wb.project.value) return;
+  if (
+    (event.code === "Space" || event.key === " ") &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.repeat
+  ) {
+    const el = document.activeElement as HTMLElement | null;
+    const tag = el?.tagName;
+    const inForm =
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      !!el?.isContentEditable ||
+      !!el?.closest("dialog[open]");
+    if (!inForm) {
+      event.preventDefault();
+      void mediaPane.value?.togglePlayback();
+      return;
+    }
+  }
   const combo = eventToShortcut(event);
   if (!combo) return;
   if (combo === shortcuts.value.nextCue) {

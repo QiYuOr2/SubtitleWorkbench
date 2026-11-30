@@ -255,7 +255,7 @@ function onAnchorPointerUp() {
   dragging.value = false;
 }
 
-defineExpose({ seek });
+defineExpose({ seek, togglePlayback });
 </script>
 
 <template>
