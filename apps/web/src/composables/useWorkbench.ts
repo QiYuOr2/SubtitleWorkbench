@@ -52,7 +52,8 @@ export function useWorkbench() {
   const error = ref("");
   const notice = ref("");
   const createError = ref("");
-  const rangeTranscribing = ref(false);
+  const recentCueIds = ref<string[]>([]);
+  const pendingBaselineIds = ref<Set<string> | null>(null);
   const currentTime = ref(0);
   const mediaReloadKey = ref(0);
 
@@ -97,11 +98,26 @@ export function useWorkbench() {
             if (latest.status === "succeeded") {
               const refreshed = await api.project(targetID);
               refreshed.style = normalizeStyle(refreshed.style);
+              const baseline = pendingBaselineIds.value;
+              pendingBaselineIds.value = null;
               project.value = refreshed;
               dirty.value = false;
               undoStack.value = [];
               redoStack.value = [];
-              selectedID.value = refreshed.cues[0]?.id ?? "";
+              if (latest.kind === "transcribe_range" && baseline) {
+                const added = refreshed.cues
+                  .filter((c) => !baseline.has(c.id))
+                  .sort((a, b) => a.display_start_ms - b.display_start_ms);
+                recentCueIds.value = added.map((c) => c.id);
+                if (added.length) {
+                  selectedID.value = added[0].id;
+                  panel.value = "cues";
+                } else {
+                  selectedID.value = refreshed.cues[0]?.id ?? "";
+                }
+              } else {
+                selectedID.value = refreshed.cues[0]?.id ?? "";
+              }
               notice.value = latest.message;
               if (latest.kind === "proxy") mediaReloadKey.value++;
             } else if (latest.status === "failed") {
@@ -180,6 +196,7 @@ export function useWorkbench() {
     undoStack.value = [];
     redoStack.value = [];
     selectedID.value = item.cues[0]?.id ?? "";
+    recentCueIds.value = [];
     ensurePolling();
   }
 
@@ -299,6 +316,7 @@ export function useWorkbench() {
     await run(async () => {
       if (dirty.value) await save();
       if (!project.value) return;
+      pendingBaselineIds.value = new Set(project.value.cues.map((c) => c.id));
       const created = await api.createJob(project.value.id, "transcribe_range", {
         start_ms: s,
         end_ms: e,
@@ -310,6 +328,21 @@ export function useWorkbench() {
         : `已开始区间识别并自动分段（${timecode(s)} → ${timecode(e)}）`;
       ensurePolling();
     });
+  }
+
+  function addBlankCueInRange(startMs: number, endMs: number): Cue | undefined {
+    if (!project.value) return undefined;
+    const duration = project.value.media.duration_ms;
+    const s = Math.max(0, Math.min(Math.round(startMs), Math.round(endMs)));
+    const e = Math.min(duration || Math.round(endMs), Math.max(s + 100, Math.round(endMs)));
+    recordHistory();
+    const cue = emptyCue(s, e);
+    project.value.cues.push(cue);
+    selectedID.value = cue.id;
+    recentCueIds.value = [cue.id];
+    panel.value = "cues";
+    notice.value = `已在 ${timecode(s)} → ${timecode(e)} 新建空白字幕，可直接输入原文`;
+    return cue;
   }
 
   function removeCueById(id: string) {
@@ -538,7 +571,8 @@ export function useWorkbench() {
     error,
     notice,
     createError,
-    rangeTranscribing,
+    recentCueIds,
+    addBlankCueInRange,
     currentTime,
     mediaReloadKey,
     canUndo,

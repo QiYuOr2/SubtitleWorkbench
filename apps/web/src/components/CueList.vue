@@ -12,6 +12,7 @@ const props = defineProps<{
   selectedID: string;
   stripTrailingPeriod: boolean;
   hasActiveJob?: boolean;
+  recentCueIds?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -70,6 +71,8 @@ function handleFileChange(event: Event) {
   input.value = "";
   if (file) emit("importFile", file);
 }
+
+const recentSet = computed(() => new Set(props.recentCueIds ?? []));
 
 const menu = ref<{ open: boolean; x: number; y: number; cue: Cue | null }>({
   open: false,
@@ -189,6 +192,7 @@ function reviewBadgeClass(state: Cue["review"]["translation"]) {
               />
               {{ resolveSpeaker(speakers, cue.speaker).zhName }}
             </span>
+            <span v-if="recentSet.has(cue.id)" class="px-1.5 py-0.25 rounded-full bg-ok-bg text-ok-ink text-10px font-medium">新识别</span>
             <span v-if="cue.locked" class="text-muted">已锁定</span>
             <span
               v-if="cue.style_override && Object.keys(cue.style_override).length"

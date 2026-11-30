@@ -13,6 +13,7 @@ const props = defineProps<{
   selectedID: string;
   timingMode: TimingMode;
   hasActiveJob?: boolean;
+  recentCueIds?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +29,7 @@ const emit = defineEmits<{
   merge: [];
   shiftAll: [deltaMs: number];
   createRange: [startMs: number, endMs: number];
+  createBlankRange: [startMs: number, endMs: number];
   deleteCue: [id: string];
   retranscribeCue: [cue: Cue];
 }>();
@@ -83,12 +85,22 @@ function clearRange() {
   rangeMode.value = false;
 }
 
+const recentSet = computed(() => new Set(props.recentCueIds ?? []));
+
 function confirmTranscribeRange() {
   if (!selectedRange.value || props.hasActiveJob) return;
   const { startMs, endMs } = selectedRange.value;
   selectedRange.value = null;
   rangeMode.value = false;
   emit("createRange", startMs, endMs);
+}
+
+function confirmBlankRange() {
+  if (!selectedRange.value) return;
+  const { startMs, endMs } = selectedRange.value;
+  selectedRange.value = null;
+  rangeMode.value = false;
+  emit("createBlankRange", startMs, endMs);
 }
 
 const peaks = ref<number[]>([]);
@@ -254,7 +266,7 @@ function onBarPointerUp() {
 
 <template>
   <section
-    class="border-t border-line bg-subtle px-4 pt-2.5 pb-3 flex flex-col gap-2 shrink-0"
+    class="border-t border-line bg-subtle px-4 pt-3 pb-3.5 flex flex-col gap-2.5 shrink-0"
     aria-label="时间轴"
   >
     <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -381,6 +393,14 @@ function onBarPointerUp() {
           </button>
           <button
             type="button"
+            class="btn btn-outline btn-sm"
+            title="背景音太吵识别不出时，直接在该区间建空白字幕手动输入"
+            @click="confirmBlankRange"
+          >
+            直接建空白字幕
+          </button>
+          <button
+            type="button"
             class="btn btn-ghost btn-sm"
             @click="clearRange"
           >
@@ -399,7 +419,7 @@ function onBarPointerUp() {
         <span class="text-11px text-muted text-right whitespace-nowrap">音频波形</span>
         <div
           data-lane-track
-          class="relative h-9 bg-white border rounded-6px overflow-hidden flex items-center select-none"
+          class="relative h-12 bg-white border rounded-6px overflow-hidden flex items-center select-none"
           :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-line'"
           @pointerdown="onTrackPointerDown"
           @pointermove="onTrackPointerMove"
@@ -408,7 +428,7 @@ function onBarPointerUp() {
           <svg
             v-if="peaks.length"
             class="size-full block pointer-events-none"
-            :viewBox="`0 0 ${peaks.length} 36`"
+            :viewBox="`0 0 ${peaks.length} 48`"
             preserveAspectRatio="none"
             aria-hidden="true"
           >
@@ -416,9 +436,9 @@ function onBarPointerUp() {
               v-for="(amp, idx) in peaks"
               :key="idx"
               :x="idx + 0.15"
-              :y="18 - Math.max(1.5, amp * 15.5)"
+              :y="24 - Math.max(1.5, amp * 21)"
               width="0.7"
-              :height="Math.max(3, amp * 31)"
+              :height="Math.max(3, amp * 42)"
               :fill="(idx / peaks.length) * safeDuration <= currentTime ? '#4c50a1' : '#c7c9dc'"
             />
           </svg>
@@ -443,7 +463,7 @@ function onBarPointerUp() {
         <span class="text-11px text-muted text-right whitespace-nowrap">字幕区间</span>
         <div
           data-lane-track
-          class="relative h-8 bg-white border rounded-6px overflow-hidden select-none"
+          class="relative h-11 bg-white border rounded-6px overflow-hidden select-none"
           :class="rangeMode ? 'cursor-crosshair border-accent/60' : 'cursor-pointer border-line'"
           @pointerdown="onTrackPointerDown"
           @pointermove="onTrackPointerMove"
@@ -460,7 +480,9 @@ function onBarPointerUp() {
             :class="
               cue.id === selectedID
                 ? 'bg-accent border-accent text-white z-2'
-                : 'bg-[#e7e8f8] border-[#c9cae6] text-ink'
+                : recentSet.has(cue.id)
+                  ? 'bg-ok-bg border-[#5bb982] text-ok-ink z-1'
+                  : 'bg-[#e7e8f8] border-[#c9cae6] text-ink'
             "
             :style="{
               left: percent(cue.display_start_ms),
@@ -473,7 +495,7 @@ function onBarPointerUp() {
             @contextmenu.prevent.stop="openCueMenu(cue, $event)"
             @keydown.enter.prevent="emit('select', cue.id)"
           >
-            <span class="text-10px leading-none truncate pointer-events-none">
+            <span class="text-11px leading-none truncate pointer-events-none">
               {{ cue.target_text || cue.source_text }}
             </span>
             <span
