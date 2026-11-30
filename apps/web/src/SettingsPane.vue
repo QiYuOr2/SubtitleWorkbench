@@ -33,6 +33,37 @@ const feedback = ref("");
 const showApiKey = ref(false);
 const shortcuts = ref<ShortcutConfig>(loadShortcuts());
 const recording = ref<"" | "prevCue" | "nextCue">("");
+const glossaryRows = ref<{ source: string; target: string }[]>([]);
+
+function parseGlossary(raw: string): { source: string; target: string }[] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const idx = line.indexOf("=");
+      if (idx === -1) return { source: line, target: "" };
+      return { source: line.slice(0, idx).trim(), target: line.slice(idx + 1).trim() };
+    });
+}
+
+function syncGlossaryToSettings() {
+  if (!settings.value) return;
+  settings.value.translate_glossary = glossaryRows.value
+    .map((row) => [row.source.trim(), row.target.trim()])
+    .filter(([src, dst]) => src || dst)
+    .map(([src, dst]) => `${src}=${dst}`)
+    .join("\n");
+}
+
+function addGlossaryRow() {
+  glossaryRows.value.push({ source: "", target: "" });
+}
+
+function removeGlossaryRow(index: number) {
+  glossaryRows.value.splice(index, 1);
+  syncGlossaryToSettings();
+}
 
 const currentTabMeta = computed(() => tabs.find((t) => t.id === activeTab.value) ?? tabs[0]);
 
@@ -49,6 +80,7 @@ const visibleTools = computed(() => {
 onMounted(async () => {
   try {
     settings.value = await api.settings();
+    glossaryRows.value = parseGlossary(settings.value.translate_glossary ?? "");
   } catch (failure) {
     error.value = String((failure as Error).message);
   }
@@ -114,7 +146,9 @@ async function submit(action: "save" | "check") {
   feedback.value = "";
   try {
     if (action === "save") {
+      syncGlossaryToSettings();
       settings.value = await api.saveSettings(settings.value);
+      glossaryRows.value = parseGlossary(settings.value.translate_glossary ?? "");
       feedback.value = "设置已保存";
     } else {
       tools.value = await api.checkTools(settings.value);
@@ -458,18 +492,51 @@ async function submit(action: "save" | "check") {
               </div>
             </label>
 
-            <label>
-              <span class="label-inline">
-                术语表
-                <InfoTip text="每行一条「原文=译文」（例如 アリス=有珠），翻译时自动注入提示词" />
-              </span>
-              <textarea
-                v-model="settings.translate_glossary"
-                rows="6"
-                placeholder="每行一条，例如：&#10;アリス=有珠&#10;青子=青子"
-                :disabled="busy"
-              />
-            </label>
+            <div class="glossary-section">
+              <div class="section-heading">
+                <span class="label-inline glossary-title">
+                  术语表
+                  <InfoTip text="按原文与译文一一对应配置，自动翻译时会优先遵循这些专有名词译法" />
+                </span>
+                <button
+                  class="btn outline sm"
+                  type="button"
+                  :disabled="busy"
+                  @click="addGlossaryRow"
+                >
+                  <UiIcon name="Plus" /> 添加词条
+                </button>
+              </div>
+
+              <div v-if="glossaryRows.length" class="glossary-list">
+                <div v-for="(row, idx) in glossaryRows" :key="idx" class="glossary-row">
+                  <input
+                    v-model="row.source"
+                    placeholder="原文（例如 アリス）"
+                    :disabled="busy"
+                    @input="syncGlossaryToSettings"
+                  />
+                  <span class="muted glossary-arrow" aria-hidden="true">→</span>
+                  <input
+                    v-model="row.target"
+                    placeholder="译文（例如 有珠）"
+                    :disabled="busy"
+                    @input="syncGlossaryToSettings"
+                  />
+                  <button
+                    class="btn ghost sm icon-button"
+                    type="button"
+                    aria-label="删除词条"
+                    title="删除词条"
+                    :disabled="busy"
+                    @click="removeGlossaryRow(idx)"
+                  >
+                    <UiIcon name="Trash" />
+                  </button>
+                </div>
+              </div>
+              <p v-else class="muted glossary-empty">暂无术语词条，点击右上角「添加词条」新增对照。</p>
+            </div>
           </form>
 
           <!-- Tab 4: Keyboard Shortcuts -->
@@ -618,6 +685,34 @@ input.shortcut-input {
   text-align: center;
   cursor: pointer;
 }
+
+.glossary-section {
+  display: grid;
+  gap: 8px;
+}
+.glossary-title {
+  font-size: 12px;
+  font-weight: 500;
+}
+.glossary-list {
+  display: grid;
+  gap: 8px;
+}
+.glossary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.glossary-arrow {
+  font-size: 12px;
+  user-select: none;
+}
+.glossary-empty {
+  font-size: 12px;
+  padding: 6px 0;
+}
+
 @media (max-width: 720px) {
   .settings-body {
     grid-template-columns: minmax(0, 1fr);
