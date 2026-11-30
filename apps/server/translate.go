@@ -138,8 +138,8 @@ func (r *jobRunner) runTranslateJob(ctx context.Context, item *job, appendLog fu
 
 	const (
 		batchSize         = 20
-		prevContextWindow = 5
-		nextContextWindow = 3
+		prevContextWindow = 25
+		nextContextWindow = 15
 	)
 	translatedTotal := 0
 	totalBatches := (len(pendingIdx) + batchSize - 1) / batchSize
